@@ -29,6 +29,16 @@ keeping old data working.
 - Apply database schema changes only with `npm run db:push` after verifying the target database.
 - Never generate or apply database migrations or add migration scripts or artifacts to this project.
 
+## Forms
+
+- Use the shadcn skill and compose forms from `components/ui/field.tsx` with `FieldGroup`, `Field`, `FieldLabel`, and `FieldError`. Use the existing `Input`, `Textarea`, and `Button` primitives. For modals, use `components/ui/dialog.tsx` with a title, description, and footer.
+- Use React Hook Form with `zodResolver`, explicit default values, and types inferred from the shared Zod schema. Associate each control with its label and error using `htmlFor`, `aria-invalid`, and `aria-describedby`. Show submission failures at the form level.
+- For database-backed forms, derive a Zod insert schema with `createInsertSchema` from `drizzle-zod` and the Drizzle table. Share a schema that picks only fields the user can edit, and use it for both client validation and server-side `safeParse`.
+- Keep writes in Server Actions under `actions/`. Authenticate inside each protected action with Clerk, derive `userId` from the session, and assign ownership on the server. Scope reads and updates to the authenticated owner when data is user-owned.
+- Disable duplicate submission while a request is pending. Keep the form open with its values on failure. After success, refresh the affected view and close a creation dialog.
+
+Use `components/bot-dialog.tsx`, `lib/db/bot-validation.ts`, and `actions/bot.ts` as the reference implementation.
+
 ## DiceBear
 
 Use DiceBear 11. Documentation: https://www.dicebear.com/llms.txt
