@@ -1,8 +1,17 @@
+import { UserButton } from "@clerk/nextjs"
+import { auth } from "@clerk/nextjs/server"
+
 import { Button } from "@/components/ui/button"
 
-export default function Page() {
+export default async function Page() {
+  const { isAuthenticated, redirectToSignIn } = await auth()
+
+  if (!isAuthenticated) {
+    return redirectToSignIn()
+  }
+
   return (
-    <div className="flex min-h-svh p-6">
+    <main className="flex min-h-svh items-start justify-between gap-6 p-6">
       <div className="flex max-w-md min-w-0 flex-col gap-4 text-sm leading-loose">
         <div>
           <h1 className="font-medium">Project ready!</h1>
@@ -14,6 +23,7 @@ export default function Page() {
           (Press <kbd>d</kbd> to toggle dark mode)
         </div>
       </div>
-    </div>
+      <UserButton />
+    </main>
   )
 }
