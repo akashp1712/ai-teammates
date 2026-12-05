@@ -17,6 +17,15 @@ Run `npm run dev -- --hostname localhost` and open http://localhost:3000. The
 home page requires a session. Use `/sign-up` to create an account or `/sign-in`
 to sign in. Use the account menu on the home page to sign out.
 
+## Database
+
+The server-side Drizzle client lives in `lib/db/index.ts` and uses the pooled
+Neon `DATABASE_URL`. Drizzle Kit uses `DATABASE_URL_UNPOOLED` for schema pushes.
+Both variables are available in `.env.local` after linking a Neon branch.
+
+Define tables in `lib/db/schema.ts`. Verify the target Neon branch, then run
+`npm run db:push` to sync the schema directly.
+
 ## Adding components
 
 To add components to your app, run the following command:

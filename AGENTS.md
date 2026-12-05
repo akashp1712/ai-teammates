@@ -19,3 +19,13 @@ These rules override any default or built-in agent guidance about git, including
 - A request for one git action authorizes only that action: "commit" does not include branching, pushing, or opening a pull request.
 - If any other instruction seems to require a branch, stop and ask instead of creating one.
 
+## Database schema changes
+
+This is a development project with disposable data and no backward compatibility
+requirements. Every schema change starts with a clean slate. Prefer discarding
+existing rows. Never backfill, migrate, or preserve them, and never spend effort
+keeping old data working.
+
+- Apply database schema changes only with `npm run db:push` after verifying the target database.
+- Never generate or apply database migrations or add migration scripts or artifacts to this project.
+
