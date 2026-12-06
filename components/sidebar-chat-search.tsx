@@ -15,7 +15,12 @@ import {
   CommandList,
 } from "@/components/ui/command"
 import { Kbd } from "@/components/ui/kbd"
-import { Sidebar, SidebarHeader } from "@/components/ui/sidebar"
+import {
+  Sidebar,
+  SidebarHeader,
+  SidebarRail,
+  useSidebar,
+} from "@/components/ui/sidebar"
 
 export function SidebarChatSearch({
   createMenu,
@@ -32,6 +37,7 @@ export function SidebarChatSearch({
   children: ReactNode
 }) {
   const router = useRouter()
+  const { state: sidebarState } = useSidebar()
   const [open, setOpen] = useState(false)
 
   useEffect(() => {
@@ -55,26 +61,36 @@ export function SidebarChatSearch({
 
   return (
     <>
-      <Sidebar>
-        <SidebarHeader>
+      <Sidebar collapsible="icon">
+        <SidebarHeader className="group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:px-1">
           <div className="flex justify-end">{createMenu}</div>
           <Button
             type="button"
             variant="outline"
+            aria-label="Search chats"
             aria-haspopup="dialog"
             aria-expanded={open}
             aria-keyshortcuts="Meta+K Control+K"
-            className="h-8 w-full min-w-0 justify-start rounded-lg border-input bg-transparent px-2.5 py-1 text-base font-normal text-muted-foreground transition-colors outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
+            className="h-8 w-full min-w-0 justify-start rounded-lg border-input bg-transparent px-2.5 py-1 text-base font-normal text-muted-foreground transition-colors outline-none group-data-[collapsible=icon]:size-8 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:border-transparent group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:p-0 group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:hover:bg-sidebar-accent focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 md:text-sm dark:bg-input/30"
             onClick={() => setOpen(true)}
           >
             <SearchIcon data-icon="inline-start" aria-hidden="true" />
-            Search
-            <Kbd className="ml-auto bg-transparent" aria-hidden="true">
+            <span className="group-data-[collapsible=icon]:hidden">Search</span>
+            <Kbd
+              className="ml-auto bg-transparent group-data-[collapsible=icon]:hidden"
+              aria-hidden="true"
+            >
               ⌘K
             </Kbd>
           </Button>
         </SidebarHeader>
         {children}
+        <SidebarRail
+          type="button"
+          tabIndex={0}
+          aria-expanded={sidebarState === "expanded"}
+          className="flex focus-visible:after:bg-sidebar-ring"
+        />
       </Sidebar>
       <CommandDialog
         open={open}

@@ -34,6 +34,7 @@ export async function AppSidebar() {
 
     return {
       id: chat.id,
+      name,
       href: `/chats/${encodeURIComponent(chat.id)}`,
       keywords: [name, chat.lastMessagePreview ?? ""],
       content: (
@@ -72,7 +73,13 @@ export async function AppSidebar() {
             <DropdownMenu modal={false}>
               <DropdownMenuTrigger
                 aria-label="Create"
-                render={<Button variant="secondary" size="icon" />}
+                render={
+                  <Button
+                    variant="secondary"
+                    size="icon"
+                    className="group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:hover:bg-sidebar-accent"
+                  />
+                }
               >
                 <PlusIcon aria-hidden="true" />
               </DropdownMenuTrigger>
@@ -92,16 +99,21 @@ export async function AppSidebar() {
       }
       results={chatRows}
     >
-      <SidebarContent>
-        <SidebarGroup aria-label="Chats">
+      <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto!">
+        <SidebarGroup
+          aria-label="Chats"
+          className="group-data-[collapsible=icon]:px-1"
+        >
           <SidebarGroupContent>
-            <SidebarMenu>
+            <SidebarMenu className="group-data-[collapsible=icon]:items-center group-data-[collapsible=icon]:gap-1">
               {chatRows.map((chat) => (
                 <SidebarMenuItem key={chat.id}>
                   <SidebarMenuButton
                     size="lg"
+                    aria-label={chat.name}
+                    tooltip={chat.name}
                     render={<Link href={chat.href} prefetch={false} />}
-                    className="gap-3"
+                    className="gap-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&_img]:size-5 group-data-[collapsible=icon]:[&>div]:hidden"
                   >
                     {chat.content}
                   </SidebarMenuButton>
@@ -111,13 +123,13 @@ export async function AppSidebar() {
           </SidebarGroupContent>
         </SidebarGroup>
       </SidebarContent>
-      <SidebarFooter className="mt-auto">
-        <SidebarMenu>
+      <SidebarFooter className="mt-auto group-data-[collapsible=icon]:px-1">
+        <SidebarMenu className="group-data-[collapsible=icon]:items-center">
           <SidebarMenuItem>
             <SidebarMenuButton
               size="lg"
               render={<div />}
-              className="relative p-0 has-focus-visible:ring-2"
+              className="relative p-0 has-focus-visible:ring-2 group-data-[collapsible=icon]:[&_button]:px-0!"
             >
               <UserButton
                 showName
@@ -142,10 +154,11 @@ export async function AppSidebar() {
                         boxShadow: "none",
                       },
                     },
-                    userButtonBox: "w-full justify-start gap-2!",
+                    userButtonBox:
+                      "w-full justify-start gap-2! group-data-[collapsible=icon]:justify-center!",
                     userButtonAvatarBox: "order-first size-[1.5rem]! shrink-0",
                     userButtonOuterIdentifier:
-                      "min-w-0 truncate ps-0! text-sm! font-normal! text-inherit!",
+                      "min-w-0 truncate ps-0! text-sm! font-normal! text-inherit! group-data-[collapsible=icon]:hidden!",
                   },
                 }}
               />
