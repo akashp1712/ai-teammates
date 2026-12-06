@@ -7,6 +7,7 @@ import { usePanelRef } from "react-resizable-panels"
 import { ChatDesktopViewer } from "@/components/chat-desktop-viewer"
 import { Button } from "@/components/ui/button"
 import { ResizableHandle, ResizablePanel } from "@/components/ui/resizable"
+import { usePaidAccess } from "@/hooks/use-paid-access"
 
 const desktopPanelId = "chat-desktop-panel"
 const DesktopPanelContext = createContext<{
@@ -39,6 +40,7 @@ function useDesktopPanel() {
 
 export function ChatDesktopToggle() {
   const { panelRef, isOpen } = useDesktopPanel()
+  const { checkAccess } = usePaidAccess()
 
   return (
     <Button
@@ -51,8 +53,9 @@ export function ChatDesktopToggle() {
       onClick={() => {
         const panel = panelRef.current
         if (!panel) return
-        if (panel.isCollapsed()) panel.expand()
-        else panel.collapse()
+        if (panel.isCollapsed()) {
+          if (checkAccess()) panel.expand()
+        } else panel.collapse()
       }}
     >
       <MonitorIcon data-icon="inline-start" aria-hidden="true" />

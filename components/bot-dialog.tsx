@@ -40,6 +40,9 @@ import {
   FieldTitle,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import { upgradeRequired } from "@/lib/billing"
+import { isUsageError } from "@/lib/usage-limits"
 import { Textarea } from "@/components/ui/textarea"
 import {
   createBotSchema,
@@ -85,6 +88,7 @@ export function BotDialog({
   | { initialAvatar?: never; bot: EditableBot }
 )) {
   const router = useRouter()
+  const { checkAccess, showUpgrade } = usePaidAccess()
   const [open, setOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [isDeleting, setIsDeleting] = useState(false)
@@ -112,6 +116,11 @@ export function BotDialog({
         ? await updateBot(bot.id, values)
         : await createBot(values)
       if (!result.ok) {
+        if (result.code === upgradeRequired.code) {
+          setOpen(false)
+          showUpgrade()
+          return
+        }
         form.setError("root", { message: result.error })
         return
       }
@@ -139,6 +148,12 @@ export function BotDialog({
     try {
       const result = await deleteBot(bot.id)
       if (!result.ok) {
+        if (result.code === upgradeRequired.code) {
+          setConfirmDelete(false)
+          setOpen(false)
+          showUpgrade()
+          return
+        }
         setDeleteError(result.error)
         return
       }
@@ -157,6 +172,10 @@ export function BotDialog({
     <Dialog
       open={open}
       onOpenChange={(nextOpen, details) => {
+        if (nextOpen && !checkAccess()) {
+          details.cancel()
+          return
+        }
         if (!nextOpen && (isBusy || confirmDelete)) {
           details.cancel()
           return
@@ -320,6 +339,14 @@ export function BotDialog({
                 />
               </Field>
               <FieldError errors={[errors.root]} />
+              {errors.root?.message && isUsageError(errors.root.message) && (
+                <DialogClose
+                  render={<Button type="button" variant="link" size="sm" />}
+                  onClick={() => router.push("/usage")}
+                >
+                  View usage
+                </DialogClose>
+              )}
             </FieldGroup>
           </div>
 

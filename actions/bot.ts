@@ -5,20 +5,29 @@ import { and, eq } from "drizzle-orm"
 import { nanoid } from "nanoid"
 import { refresh, revalidatePath } from "next/cache"
 
-import { createBotSandbox, deleteBotSandbox } from "@/lib/daytona"
+import { paidPlan, upgradeRequired, type ActionError } from "@/lib/billing"
+import {
+  createBotSandbox,
+  deleteBotSandbox,
+  SandboxProvisionError,
+} from "@/lib/daytona"
 import { db } from "@/lib/db"
 import { createBotSchema } from "@/lib/db/bot-validation"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
+import { getSubscriptionPeriod } from "@/lib/subscription"
+import { finishSandboxUsage, reserveSandboxProvision } from "@/lib/usage-ledger"
+import { UsageLimitError } from "@/lib/usage-limits"
 import { getBotSandbox } from "@/queries/bots"
 
 export async function createBot(
   input: unknown
-): Promise<{ ok: true; chatId: string } | { ok: false; error: string }> {
-  const { userId, isAuthenticated } = await auth()
+): Promise<{ ok: true; chatId: string } | ActionError> {
+  const { userId, isAuthenticated, has } = await auth()
 
   if (!isAuthenticated || !userId) {
     return { ok: false, error: "Sign in again to create a bot." }
   }
+  if (!has({ plan: paidPlan })) return { ok: false, ...upgradeRequired }
 
   const parsed = createBotSchema.safeParse(input)
   if (!parsed.success) {
@@ -29,10 +38,24 @@ export async function createBot(
   const botId = nanoid()
   const chatId = nanoid()
 
+  let reservationId: string
+  try {
+    const period = await getSubscriptionPeriod(userId)
+    if (!period) return { ok: false, ...upgradeRequired }
+    reservationId = await reserveSandboxProvision(userId, period, botId)
+  } catch (error) {
+    return error instanceof UsageLimitError
+      ? { ok: false, error: error.message }
+      : { ok: false, error: "Could not verify sandbox usage. Try again." }
+  }
+
   let sandboxId: string
   try {
     sandboxId = await createBotSandbox(botId)
-  } catch {
+  } catch (error) {
+    if (error instanceof SandboxProvisionError && error.cleanedUp) {
+      await finishSandboxUsage(reservationId, "provision").catch(() => {})
+    }
     return {
       ok: false,
       error: "Could not set up the bot’s sandbox. Try again.",
@@ -54,6 +77,7 @@ export async function createBot(
         .insert(chats)
         .values({ id: chatId, userId, kind: "direct", directBotId: botId }),
       db.insert(chatMembers).values({ chatId, botId }),
+      finishSandboxUsage(reservationId, "provision"),
     ])
   } catch {
     try {
@@ -61,6 +85,7 @@ export async function createBot(
       const savedBot = await getBotSandbox(botId, userId)
       if (!savedBot) {
         await deleteBotSandbox(sandboxId)
+        await finishSandboxUsage(reservationId, "provision")
         return { ok: false, error: "Could not create the bot. Try again." }
       }
     } catch {
@@ -79,12 +104,13 @@ export async function createBot(
 export async function updateBot(
   botId: unknown,
   input: unknown
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { userId, isAuthenticated } = await auth()
+): Promise<{ ok: true } | ActionError> {
+  const { userId, isAuthenticated, has } = await auth()
 
   if (!isAuthenticated || !userId) {
     return { ok: false, error: "Sign in again to update the bot." }
   }
+  if (!has({ plan: paidPlan })) return { ok: false, ...upgradeRequired }
 
   const parsed = createBotSchema.safeParse(input)
   if (typeof botId !== "string" || !botId || !parsed.success) {
@@ -113,12 +139,13 @@ export async function updateBot(
 
 export async function deleteBot(
   botId: unknown
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { userId, isAuthenticated } = await auth()
+): Promise<{ ok: true } | ActionError> {
+  const { userId, isAuthenticated, has } = await auth()
 
   if (!isAuthenticated || !userId) {
     return { ok: false, error: "Sign in again to delete the bot." }
   }
+  if (!has({ plan: paidPlan })) return { ok: false, ...upgradeRequired }
 
   if (typeof botId !== "string" || !botId) {
     return { ok: false, error: "Bot not found." }

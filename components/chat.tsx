@@ -15,6 +15,7 @@ import {
 } from "ai"
 import { ArrowRightLeftIcon, ChevronDownIcon, TerminalIcon } from "lucide-react"
 import Image from "next/image"
+import Link from "next/link"
 import { useId, useState } from "react"
 import { useForm } from "react-hook-form"
 import type { z } from "zod"
@@ -58,6 +59,9 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { SelectGroup } from "@/components/ui/select"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import { upgradeRequired } from "@/lib/billing"
+import { isUsageError } from "@/lib/usage-limits"
 import {
   chatPromptSchema,
   chatTurnDataSchema,
@@ -101,6 +105,16 @@ function MessageBotBadge({ bot }: { bot: ChatBotOption }) {
 
 function ChatTool({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
   const name = getToolName(part)
+  if (part.state === "output-error" && isUsageError(part.errorText)) {
+    return (
+      <FieldError>
+        {part.errorText}{" "}
+        <Link className="underline" href="/usage">
+          View usage
+        </Link>
+      </FieldError>
+    )
+  }
   if (name === "view_screen" || name === "recall_memory") return null
 
   const output = part.state === "output-available" ? part.output : undefined
@@ -251,6 +265,7 @@ function ChatView({
   selectedBot?: ChatBotOption
   onBotChange: (botId: string) => void
 }) {
+  const { checkAccess, showUpgrade } = usePaidAccess()
   const inputId = useId()
   const form = useForm<z.infer<typeof chatPromptSchema>>({
     resolver: zodResolver(chatPromptSchema),
@@ -260,6 +275,9 @@ function ChatView({
     id: chatId,
     messages: initialMessages,
     transport,
+    onError: (error) => {
+      if (error.message === upgradeRequired.error) showUpgrade()
+    },
     onFinish: ({ isError, isDisconnect }) => {
       if (!isError && !isDisconnect) form.reset()
     },
@@ -352,7 +370,7 @@ function ChatView({
         className="shrink-0 p-4"
         noValidate
         onSubmit={form.handleSubmit(async ({ text }) => {
-          if (isPending || !canSend) return
+          if (isPending || !canSend || !checkAccess()) return
 
           const failedMessage = error
             ? messages.findLast((message) => message.role === "user")
@@ -434,7 +452,20 @@ function ChatView({
             )}
           </div>
           {!canSend && <FieldError>This group has no bots.</FieldError>}
-          {error && <FieldError>Could not get a reply. Try again.</FieldError>}
+          {error && (
+            <FieldError>
+              {isUsageError(error.message) ? (
+                <>
+                  {error.message}{" "}
+                  <Link className="underline" href="/usage">
+                    View usage
+                  </Link>
+                </>
+              ) : (
+                "Could not get a reply. Try again."
+              )}
+            </FieldError>
+          )}
         </FieldGroup>
       </form>
     </div>

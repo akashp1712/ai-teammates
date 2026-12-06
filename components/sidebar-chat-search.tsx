@@ -21,6 +21,7 @@ import {
   SidebarRail,
   useSidebar,
 } from "@/components/ui/sidebar"
+import { usePaidAccess } from "@/hooks/use-paid-access"
 
 export function SidebarChatSearch({
   createMenu,
@@ -37,6 +38,7 @@ export function SidebarChatSearch({
   children: ReactNode
 }) {
   const router = useRouter()
+  const { checkAccess } = usePaidAccess()
   const { state: sidebarState } = useSidebar()
   const [open, setOpen] = useState(false)
 
@@ -111,7 +113,7 @@ export function SidebarChatSearch({
                   className="gap-3 [&>svg:last-child]:hidden"
                   onSelect={() => {
                     setOpen(false)
-                    router.push(chat.href)
+                    if (checkAccess()) router.push(chat.href)
                   }}
                 >
                   {chat.content}

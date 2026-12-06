@@ -7,6 +7,7 @@ import { BotDialog } from "@/components/bot-dialog"
 import { GroupChatDialog } from "@/components/group-chat-dialog"
 import { Button } from "@/components/ui/button"
 import { DialogTrigger } from "@/components/ui/dialog"
+import { usePaidAccess } from "@/hooks/use-paid-access"
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -24,6 +25,7 @@ export function SidebarCreateMenu({
   bots: ChatBotOption[]
 }) {
   const [groupOpen, setGroupOpen] = useState(false)
+  const { checkAccess } = usePaidAccess()
 
   return (
     <>
@@ -49,7 +51,11 @@ export function SidebarCreateMenu({
                   <PlusIcon data-icon="inline-start" aria-hidden="true" />
                   Create new bot
                 </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => setGroupOpen(true)}>
+                <DropdownMenuItem
+                  onClick={() => {
+                    if (checkAccess()) setGroupOpen(true)
+                  }}
+                >
                   <UsersIcon data-icon="inline-start" aria-hidden="true" />
                   Create group chat
                 </DropdownMenuItem>

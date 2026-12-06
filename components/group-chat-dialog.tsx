@@ -42,6 +42,8 @@ import {
   FieldSet,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import { upgradeRequired } from "@/lib/billing"
 import type { ChatBotOption } from "@/lib/chat-validation"
 import {
   createGroupChatSchema,
@@ -62,6 +64,7 @@ export function GroupChatDialog({
   onOpenChange?: (open: boolean) => void
 }) {
   const router = useRouter()
+  const { checkAccess, showUpgrade } = usePaidAccess()
   const formId = useId()
   const [open, setOpen] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState(false)
@@ -87,6 +90,11 @@ export function GroupChatDialog({
         ? await updateGroupChat(group.id, values)
         : await createGroupChat(values)
       if (!result.ok) {
+        if (result.code === upgradeRequired.code) {
+          changeOpen(false)
+          showUpgrade()
+          return
+        }
         form.setError("root", { message: result.error })
         return
       }
@@ -113,6 +121,12 @@ export function GroupChatDialog({
     try {
       const result = await deleteGroupChat(group.id)
       if (!result.ok) {
+        if (result.code === upgradeRequired.code) {
+          setConfirmDelete(false)
+          changeOpen(false)
+          showUpgrade()
+          return
+        }
         setDeleteError(result.error)
         return
       }
@@ -131,6 +145,10 @@ export function GroupChatDialog({
     <Dialog
       open={controlledOpen ?? open}
       onOpenChange={(nextOpen, details) => {
+        if (nextOpen && !checkAccess()) {
+          details.cancel()
+          return
+        }
         if (!nextOpen && (isBusy || confirmDelete)) {
           details.cancel()
           return

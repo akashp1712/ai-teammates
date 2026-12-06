@@ -1,3 +1,4 @@
+import { auth } from "@clerk/nextjs/server"
 import { notFound } from "next/navigation"
 
 import { ChatConversation } from "@/components/chat"
@@ -6,7 +7,9 @@ import {
   ChatDesktopPanelProvider,
 } from "@/components/chat-desktop-panel"
 import { ChatHeader } from "@/components/chat-header"
+import { PaidChatBlocked } from "@/components/paid-chat-blocked"
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { paidPlan } from "@/lib/billing"
 import { getUserChatBots } from "@/queries/bots"
 import { getChat } from "@/queries/chat"
 
@@ -15,6 +18,9 @@ export default async function ChatPage({
 }: {
   params: Promise<{ chatId: string }>
 }) {
+  const { has } = await auth.protect()
+  if (!has({ plan: paidPlan })) return <PaidChatBlocked />
+
   const { chatId } = await params
   const chat = await getChat(chatId)
 

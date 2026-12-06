@@ -1,4 +1,3 @@
-import { UserButton } from "@clerk/nextjs"
 import { formatDistanceStrict } from "date-fns"
 import { nanoid } from "nanoid"
 
@@ -7,6 +6,7 @@ import { GroupChatAvatar } from "@/components/group-chat-avatar"
 import { SidebarChatLink } from "@/components/sidebar-chat-link"
 import { SidebarChatSearch } from "@/components/sidebar-chat-search"
 import { SidebarCreateMenu } from "@/components/sidebar-create-menu"
+import { SidebarUserButton } from "@/components/sidebar-user-button"
 import {
   SidebarContent,
   SidebarFooter,
@@ -96,37 +96,7 @@ export async function AppSidebar() {
               render={<div />}
               className="relative p-0 has-focus-visible:ring-2 group-data-[collapsible=icon]:[&_button]:px-0!"
             >
-              <UserButton
-                showName
-                appearance={{
-                  elements: {
-                    userButtonTrigger: {
-                      position: "absolute",
-                      inset: 0,
-                      width: "100%",
-                      height: "100%",
-                      borderRadius: "var(--radius-md)",
-                      paddingInline: "calc(var(--spacing) * 2)",
-                      textAlign: "start",
-                      backgroundColor: "transparent",
-                      color: "inherit",
-                      "&:hover, &:active": {
-                        backgroundColor: "transparent",
-                        color: "inherit",
-                      },
-                      "&:focus-visible": {
-                        outline: "none",
-                        boxShadow: "none",
-                      },
-                    },
-                    userButtonBox:
-                      "w-full justify-start gap-2! group-data-[collapsible=icon]:justify-center!",
-                    userButtonAvatarBox: "order-first size-[1.5rem]! shrink-0",
-                    userButtonOuterIdentifier:
-                      "min-w-0 truncate ps-0! text-sm! font-normal! text-inherit! group-data-[collapsible=icon]:hidden!",
-                  },
-                }}
-              />
+              <SidebarUserButton />
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>

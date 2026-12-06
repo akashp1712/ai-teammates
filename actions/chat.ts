@@ -10,11 +10,14 @@ import { chat, defaultStorage } from "@trigger.dev/sdk/ai"
 
 import type { z } from "zod"
 
+import { paidPlan, upgradeRequired, type ActionError } from "@/lib/billing"
 import { chatTurnDataSchema } from "@/lib/chat-validation"
 import { getDesktopWebSocketUrl } from "@/lib/daytona"
 import { db } from "@/lib/db"
 import { createGroupChatSchema } from "@/lib/db/group-chat-validation"
 import { chatMembers, chats } from "@/lib/db/schema"
+import { getSubscriptionPeriod } from "@/lib/subscription"
+import { UsageLimitError } from "@/lib/usage-limits"
 import { ownsChatBots } from "@/queries/bots"
 import { getChat } from "@/queries/chat"
 import type { chatAgent } from "@/trigger/chat"
@@ -24,10 +27,11 @@ const loadTranscript = chat.createLoadTranscriptAction(defaultStorage)
 
 export async function createGroupChat(
   input: unknown
-): Promise<{ ok: true; chatId: string } | { ok: false; error: string }> {
-  const { userId } = await clerkAuth()
+): Promise<{ ok: true; chatId: string } | ActionError> {
+  const { userId, has } = await clerkAuth()
   if (!userId)
     return { ok: false, error: "Sign in again to create a group chat." }
+  if (!has({ plan: paidPlan })) return { ok: false, ...upgradeRequired }
 
   const parsed = createGroupChatSchema.safeParse(input)
   if (!parsed.success)
@@ -64,9 +68,10 @@ function ownedGroupChat(chatId: string, userId: string) {
 export async function updateGroupChat(
   chatId: string,
   input: unknown
-): Promise<{ ok: true; chatId: string } | { ok: false; error: string }> {
-  const { userId } = await clerkAuth()
+): Promise<{ ok: true; chatId: string } | ActionError> {
+  const { userId, has } = await clerkAuth()
   if (!userId) return { ok: false, error: "Sign in again to edit this group." }
+  if (!has({ plan: paidPlan })) return { ok: false, ...upgradeRequired }
 
   const parsed = createGroupChatSchema.safeParse(input)
   if (!parsed.success)
@@ -124,10 +129,11 @@ export async function updateGroupChat(
 
 export async function deleteGroupChat(
   chatId: string
-): Promise<{ ok: true } | { ok: false; error: string }> {
-  const { userId } = await clerkAuth()
+): Promise<{ ok: true } | ActionError> {
+  const { userId, has } = await clerkAuth()
   if (!userId)
     return { ok: false, error: "Sign in again to delete this group." }
+  if (!has({ plan: paidPlan })) return { ok: false, ...upgradeRequired }
 
   try {
     const [deleted] = await db
@@ -145,28 +151,41 @@ export async function deleteGroupChat(
 
 export async function loadChatDesktop(
   chatId: string
-): Promise<{ socketUrl: string } | { error: string }> {
+): Promise<{ socketUrl: string } | Omit<ActionError, "ok">> {
+  const { has, userId } = await clerkAuth.protect()
+  if (!has({ plan: paidPlan })) return upgradeRequired
+
   const chat = await getChat(chatId)
   if (!chat?.sandboxId) return { error: "This chat has no desktop." }
 
   try {
-    return { socketUrl: await getDesktopWebSocketUrl(chat.sandboxId) }
-  } catch {
+    const period = await getSubscriptionPeriod(userId)
+    if (!period) return upgradeRequired
+    return {
+      socketUrl: await getDesktopWebSocketUrl(userId, period, chat.sandboxId),
+    }
+  } catch (error) {
+    if (error instanceof UsageLimitError) return { error: error.message }
     return { error: "Could not connect to the desktop." }
   }
+}
+
+async function requirePaidChat(chatId: string) {
+  await clerkAuth.protect((has) => has({ plan: paidPlan }))
+  if (!(await getChat(chatId))) notFound()
 }
 
 export async function startChatSession(
   chatId: string,
   clientData?: z.infer<typeof chatTurnDataSchema>
 ) {
-  if (!(await getChat(chatId))) notFound()
+  await requirePaidChat(chatId)
 
   return startSession({ chatId, clientData })
 }
 
 export async function mintChatAccessToken(chatId: string) {
-  if (!(await getChat(chatId))) notFound()
+  await requirePaidChat(chatId)
 
   return auth.createPublicToken({
     scopes: { read: { sessions: chatId }, write: { sessions: chatId } },
@@ -175,7 +194,7 @@ export async function mintChatAccessToken(chatId: string) {
 }
 
 export async function loadChatTranscript({ chatId }: { chatId: string }) {
-  if (!(await getChat(chatId))) notFound()
+  await requirePaidChat(chatId)
 
   const { messages, cursors } = await loadTranscript({ chatId })
   return { messages, cursors }

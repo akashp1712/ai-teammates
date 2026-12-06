@@ -12,5 +12,9 @@ export const chatTurnDataSchema = z
   .default({})
 
 export const chatPromptSchema = z.object({
-  text: z.string().trim().min(1, "Enter a message."),
+  text: z
+    .string()
+    .trim()
+    .min(1, "Enter a message.")
+    .max(16_000, "Use 16,000 characters or fewer."),
 })

@@ -1,6 +1,7 @@
 "use client"
 
 import { MaximizeIcon } from "lucide-react"
+import Link from "next/link"
 import { useEffect, useRef, useState } from "react"
 
 import { loadChatDesktop } from "@/actions/chat"
@@ -12,6 +13,9 @@ import {
   DialogContent,
   DialogTitle,
 } from "@/components/ui/dialog"
+import { usePaidAccess } from "@/hooks/use-paid-access"
+import { upgradeRequired } from "@/lib/billing"
+import { isUsageError } from "@/lib/usage-limits"
 import { cn } from "@/lib/utils"
 
 type DesktopPreview = Awaited<ReturnType<typeof loadChatDesktop>>
@@ -23,6 +27,7 @@ export function ChatDesktopViewer({
   chatId: string
   visible: boolean
 }) {
+  const { checkAccess, showUpgrade, paid, isLoaded } = usePaidAccess()
   const [preview, setPreview] = useState<DesktopPreview>()
   const [status, setStatus] = useState<VncStatus>("connecting")
   const [attempt, setAttempt] = useState(0)
@@ -41,13 +46,16 @@ export function ChatDesktopViewer({
       error: "Could not connect to the desktop.",
     }))
     void pendingRef.current.then((result) => {
-      if (active) setPreview(result)
+      if (!active) return
+      setPreview(result)
+      if ("code" in result && result.code === upgradeRequired.code)
+        showUpgrade()
     })
 
     return () => {
       active = false
     }
-  }, [attempt, chatId, visible])
+  }, [attempt, chatId, visible, showUpgrade])
 
   useEffect(() => {
     const anchor = anchorRef.current
@@ -68,7 +76,9 @@ export function ChatDesktopViewer({
   }, [visible])
 
   const socketUrl =
-    preview && "socketUrl" in preview ? preview.socketUrl : undefined
+    (!isLoaded || paid) && preview && "socketUrl" in preview
+      ? preview.socketUrl
+      : undefined
   const error =
     preview && "error" in preview
       ? preview.error
@@ -81,21 +91,28 @@ export function ChatDesktopViewer({
       <p role="status" className="text-muted-foreground">
         {error ?? "Connecting to desktop…"}
       </p>
-      {error && (
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => {
-            pendingRef.current = undefined
-            setFullscreen(false)
-            setStatus("connecting")
-            setPreview(undefined)
-            setAttempt((current) => current + 1)
-          }}
-        >
-          Retry
-        </Button>
+      {error && isUsageError(error) ? (
+        <Link href="/usage" className="underline">
+          View usage
+        </Link>
+      ) : (
+        error && (
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => {
+              if (!checkAccess()) return
+              pendingRef.current = undefined
+              setFullscreen(false)
+              setStatus("connecting")
+              setPreview(undefined)
+              setAttempt((current) => current + 1)
+            }}
+          >
+            Retry
+          </Button>
+        )
       )}
     </div>
   )
@@ -125,7 +142,9 @@ export function ChatDesktopViewer({
             className="absolute inset-0 z-20 size-full cursor-zoom-in items-end justify-end rounded-none bg-transparent p-2 hover:bg-transparent focus-visible:ring-inset"
             hidden={status !== "connected"}
             tabIndex={visible ? 0 : -1}
-            onClick={() => setFullscreen(true)}
+            onClick={() => {
+              if (checkAccess()) setFullscreen(true)
+            }}
           >
             <span className="inline-flex items-center gap-1.5 rounded-md bg-background px-2 py-1 text-xs text-foreground">
               <MaximizeIcon aria-hidden="true" />

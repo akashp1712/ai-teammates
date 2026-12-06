@@ -66,6 +66,7 @@ export async function getChatBot(chatId: string, botId?: string) {
   const [chat] = await db
     .select({
       kind: chats.kind,
+      userId: chats.userId,
       bot: {
         id: firstBot.botId,
         name: firstBot.name,

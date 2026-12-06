@@ -93,3 +93,4 @@ This project has Trigger.dev agent skills installed in `.agents/skills/`. Before
 - Use the local Trigger.dev development secret as `TRIGGER_SECRET_KEY` in `.env.local`.
 - Use the Trigger.dev production secret as `TRIGGER_SECRET_KEY` in Vercel’s Production environment. If the production key needs to be added or replaced, take it from the gitignored `.env.production.local` and verify it has the `tr_prod_` prefix.
 - When syncing environment variables to Vercel Production, exclude `TRIGGER_SECRET_KEY` from any bulk sync of `.env.local`. Keep the configured production key unless a replacement is requested or the key is missing.
+- Set `CLERK_SECRET_KEY` in Trigger.dev for the same Clerk instance used by the Next.js app in that environment. The chat worker checks the chat owner's Standard subscription before running a turn.

@@ -2,11 +2,13 @@ import { relations, sql } from "drizzle-orm"
 import {
   check,
   index,
+  integer,
   pgEnum,
   pgTable,
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
 } from "drizzle-orm/pg-core"
 import { nanoid } from "nanoid"
 
@@ -77,6 +79,46 @@ export const chatMembers = pgTable(
   (table) => [
     primaryKey({ columns: [table.chatId, table.botId] }),
     index("chat_members_bot_id_idx").on(table.botId),
+  ]
+)
+
+// Reservations lock one row per account before checking the ledger.
+export const usageAccounts = pgTable("usage_accounts", {
+  userId: text("user_id").primaryKey(),
+})
+
+export const usageKind = pgEnum("usage_kind", ["ai", "sandbox", "provision"])
+
+export const usageEntries = pgTable(
+  "usage_entries",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => usageAccounts.userId),
+    periodStart: timestamp("period_start", { withTimezone: true }).notNull(),
+    kind: usageKind("kind").notNull(),
+    amount: integer("amount").notNull(),
+    resourceId: text("resource_id"),
+    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    settledAt: timestamp("settled_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+  },
+  (table) => [
+    index("usage_entries_period_idx").on(
+      table.userId,
+      table.periodStart,
+      table.kind
+    ),
+    index("usage_entries_open_idx")
+      .on(table.userId, table.kind)
+      .where(sql`${table.settledAt} is null`),
+    uniqueIndex("usage_entries_open_sandbox_idx")
+      .on(table.resourceId)
+      .where(sql`${table.kind} = 'sandbox' and ${table.settledAt} is null`),
+    check("usage_entries_amount_nonnegative", sql`${table.amount} >= 0`),
   ]
 )
 

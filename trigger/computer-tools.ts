@@ -1,11 +1,10 @@
 import { randomUUID } from "node:crypto"
 
-import { Daytona, DaytonaNotFoundError } from "@daytona/sdk"
+import { type Daytona, DaytonaNotFoundError } from "@daytona/sdk"
 import { tool } from "ai"
 import { z } from "zod"
 
 import { botMemoryFile } from "@/lib/bot-memory"
-import { getChatBot } from "@/queries/chat-bot"
 
 const coordinates = {
   x: z.number().int().nonnegative(),
@@ -15,6 +14,7 @@ const path = z.string().min(1).max(1024)
 const textLimit = 16_384
 
 type Sandbox = Awaited<ReturnType<Daytona["v0"]["get"]>>
+type OpenSandbox = () => Promise<{ sandbox: Sandbox; expiresAt: Date }>
 
 async function readTextFile(fs: Sandbox["fs"], path: string) {
   const info = await fs.getFileDetails(path)
@@ -34,7 +34,7 @@ async function readTextFile(fs: Sandbox["fs"], path: string) {
   return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))
 }
 
-export function recallMemory(getSandboxId: () => string | null | undefined) {
+export function recallMemory(openSandbox: OpenSandbox) {
   let memory: { id: string; text: string } | undefined
 
   return tool({
@@ -42,11 +42,9 @@ export function recallMemory(getSandboxId: () => string | null | undefined) {
       "Privately recall saved notes from your own sandbox's MEMORY.md.",
     inputSchema: z.object({}),
     execute: async () => {
-      const sandboxId = getSandboxId()
-      if (!sandboxId) throw new Error("This bot has no sandbox.")
-
-      const sandbox = await new Daytona().v0.get(sandboxId)
-      if (sandbox.state !== "started") await sandbox.start(60)
+      const { sandbox, expiresAt } = await openSandbox()
+      if (expiresAt.getTime() <= Date.now())
+        throw new Error("This sandbox session has ended.")
 
       const text = await readTextFile(sandbox.fs, botMemoryFile).catch(
         (error) => {
@@ -75,21 +73,14 @@ const localCommands = {
   df: "df -h .",
 } as const
 
-export function computerTools(chatId: string) {
-  async function openSandbox() {
-    const sandboxId = (await getChatBot(chatId))?.bot?.sandboxId
-    if (!sandboxId) throw new Error("This chat has no sandbox.")
-
-    const sandbox = await new Daytona().v0.get(sandboxId)
-    if (sandbox.state !== "started") await sandbox.start(60)
-    if (!sandbox.networkBlockAll) {
-      await sandbox.updateNetworkSettings({ networkBlockAll: true })
-    }
+export function computerTools(openSandbox: OpenSandbox) {
+  let lease: ReturnType<OpenSandbox> | undefined
+  async function getSandbox() {
+    const { sandbox, expiresAt } = await (lease ??= openSandbox())
+    if (expiresAt.getTime() <= Date.now())
+      throw new Error("This sandbox session has ended.")
     return sandbox
   }
-
-  let sandbox: ReturnType<typeof openSandbox> | undefined
-  const getSandbox = () => (sandbox ??= openSandbox())
 
   async function openDesktop() {
     const { computerUse } = await getSandbox()
@@ -99,7 +90,10 @@ export function computerTools(chatId: string) {
   }
 
   let desktop: ReturnType<typeof openDesktop> | undefined
-  const getDesktop = () => (desktop ??= openDesktop())
+  async function getDesktop() {
+    await getSandbox()
+    return (desktop ??= openDesktop())
+  }
 
   async function captureScreen() {
     const { screenshot } = await (

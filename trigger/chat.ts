@@ -1,19 +1,25 @@
-import { openai } from "@ai-sdk/openai"
 import { chat } from "@trigger.dev/sdk/ai"
 import { stepCountIs, tool } from "ai"
 import { z } from "zod"
 
+import { upgradeRequired } from "@/lib/billing"
 import { botMemoryFile } from "@/lib/bot-memory"
 import { chatTurnDataSchema } from "@/lib/chat-validation"
+import { openMeteredSandbox } from "@/lib/sandbox-access"
+import { getSubscriptionPeriod } from "@/lib/subscription"
+import { isUsageError } from "@/lib/usage-limits"
 import { getChatBot, getGroupChatBots } from "@/queries/chat-bot"
 import { computerTools, recallMemory } from "@/trigger/computer-tools"
+import { meteredModel } from "@/trigger/metered-model"
 
 const incomingMessages = z.array(
   z.object({
     id: z.string(),
     role: z.literal("user"),
     parts: z
-      .array(z.object({ type: z.literal("text"), text: z.string() }))
+      .array(
+        z.object({ type: z.literal("text"), text: z.string().max(16_000) })
+      )
       .refine((parts) => parts.some((part) => part.text.trim())),
   })
 )
@@ -23,6 +29,10 @@ const handOff = tool({
     "Pass the current request to another bot in this group whose job is a better fit. Call before answering.",
   inputSchema: z.object({ botId: z.string().min(1).max(128) }),
 })
+
+async function noSandbox(): Promise<never> {
+  throw new Error("This bot has no sandbox.")
+}
 
 function groupInstructions(
   bot: {
@@ -56,9 +66,9 @@ function groupInstructions(
 export const chatAgent = chat.agent({
   id: "chat",
   clientDataSchema: chatTurnDataSchema,
-  tools: ({ chatId }) => ({
-    ...computerTools(chatId),
-    recall_memory: recallMemory(() => undefined),
+  tools: () => ({
+    ...computerTools(noSandbox),
+    recall_memory: recallMemory(noSandbox),
     hand_off: handOff,
   }),
   onValidateMessages: ({ messages, clientData }) => {
@@ -69,17 +79,36 @@ export const chatAgent = chat.agent({
       ? parsed.map((message) => ({ ...message, metadata: { botId } }))
       : parsed
   },
-  uiMessageStreamOptions: { onError: () => "Could not get a reply." },
+  uiMessageStreamOptions: {
+    onError: (error) => {
+      if (error instanceof Error && isUsageError(error.message))
+        return error.message
+      return "Could not get a reply."
+    },
+  },
   run: async ({ chatId, clientData, messages, signal, streamText, tools }) => {
     const conversation = await getChatBot(chatId, clientData?.botId)
     if (!conversation) throw new Error("Chat not found.")
+    const period = await getSubscriptionPeriod(conversation.userId)
+    if (!period) throw new Error(upgradeRequired.error)
 
     const { bot, kind } = conversation
-    const { hand_off, ...directTools } = tools
+    const openSandbox = (sandboxId: string | null | undefined) =>
+      sandboxId
+        ? openMeteredSandbox(conversation.userId, period, sandboxId)
+        : noSandbox()
     const generation = {
-      model: openai.responses("gpt-5.6"),
+      model: meteredModel(conversation.userId, period),
       messages,
-      providerOptions: { openai: { store: false, parallelToolCalls: false } },
+      providerOptions: {
+        openai: {
+          store: false,
+          parallelToolCalls: false,
+          serviceTier: "default" as const,
+        },
+      },
+      maxRetries: 0,
+      timeout: { stepMs: 90_000 },
       abortSignal: signal,
     }
 
@@ -108,9 +137,9 @@ export const chatAgent = chat.agent({
           !!bot.sandboxId
         ),
         tools: {
-          recall_memory: recallMemory(() => responder.sandboxId),
+          recall_memory: recallMemory(() => openSandbox(responder.sandboxId)),
           hand_off: tool({
-            ...hand_off,
+            ...tools.hand_off,
             execute: async ({ botId }) => {
               if (!peers.some((member) => member.id === botId)) {
                 throw new Error("Choose another bot in this group.")
@@ -120,7 +149,11 @@ export const chatAgent = chat.agent({
               handoffStarted = true
 
               const destination = await getChatBot(chatId, botId)
-              if (destination?.kind !== "group" || !destination.bot) {
+              if (
+                destination?.kind !== "group" ||
+                destination.userId !== conversation.userId ||
+                !destination.bot
+              ) {
                 throw new Error("That bot is no longer in this group.")
               }
 
@@ -175,8 +208,8 @@ export const chatAgent = chat.agent({
       ...generation,
       instructions,
       tools: {
-        ...directTools,
-        recall_memory: recallMemory(() => bot?.sandboxId),
+        ...computerTools(() => openSandbox(bot?.sandboxId)),
+        recall_memory: recallMemory(() => openSandbox(bot?.sandboxId)),
       },
       activeTools: sandboxAvailable ? undefined : [],
       stopWhen: stepCountIs(12),
