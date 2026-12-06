@@ -1,11 +1,12 @@
 "use server"
 
 import { auth } from "@clerk/nextjs/server"
+import { nanoid } from "nanoid"
 import { revalidatePath } from "next/cache"
 
 import { db } from "@/lib/db"
 import { createBotSchema } from "@/lib/db/bot-validation"
-import { bots } from "@/lib/db/schema"
+import { bots, chatMembers, chats } from "@/lib/db/schema"
 
 export async function createBot(
   input: unknown
@@ -22,14 +23,22 @@ export async function createBot(
   }
 
   const { name, job, instructions, avatar } = parsed.data
+  const botId = nanoid()
+  const chatId = nanoid()
+
   try {
-    await db.insert(bots).values({
-      userId,
-      name,
-      job,
-      avatar,
-      instructions: instructions || null,
-    })
+    await db.batch([
+      db.insert(bots).values({
+        id: botId,
+        userId,
+        name,
+        job,
+        avatar,
+        instructions: instructions || null,
+      }),
+      db.insert(chats).values({ id: chatId, userId, kind: "direct" }),
+      db.insert(chatMembers).values({ chatId, botId }),
+    ])
   } catch {
     return { ok: false, error: "Could not create the bot. Try again." }
   }

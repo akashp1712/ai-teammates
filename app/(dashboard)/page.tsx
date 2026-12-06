@@ -1,4 +1,3 @@
-import { UserButton } from "@clerk/nextjs"
 import { auth } from "@clerk/nextjs/server"
 import { desc, eq } from "drizzle-orm"
 import { nanoid } from "nanoid"
@@ -39,10 +38,7 @@ export default async function Page() {
   const avatarSeed = nanoid()
 
   return (
-    <main className="relative grid min-h-svh place-items-center bg-background text-foreground">
-      <div className="absolute end-6 top-6">
-        <UserButton />
-      </div>
+    <div className="grid min-h-svh place-items-center bg-background text-foreground">
       {userBots.length === 0 ? (
         <Empty className="gap-7 px-6 py-20">
           <EmptyHeader className="max-w-[37rem] gap-4">
@@ -82,6 +78,6 @@ export default async function Page() {
           </ItemGroup>
         </section>
       )}
-    </main>
+    </div>
   )
 }

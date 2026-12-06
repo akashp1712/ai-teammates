@@ -15,7 +15,7 @@ CLERK_SECRET_KEY=sk_test_...
 
 Run `npm run dev -- --hostname localhost` and open http://localhost:3000. The
 home page requires a session. Use `/sign-up` to create an account or `/sign-in`
-to sign in. Use the account menu on the home page to sign out.
+to sign in.
 
 ## Database
 
