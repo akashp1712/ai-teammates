@@ -30,7 +30,7 @@ export function SidebarChatLink({
       aria-current={isActive ? "page" : undefined}
       tooltip={name}
       render={<Link ref={linkRef} href={href} prefetch={false} />}
-      className="gap-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&_img]:size-5 group-data-[collapsible=icon]:[&>div]:hidden"
+      className="gap-3 group-data-[collapsible=icon]:justify-center group-data-[collapsible=icon]:[&>img]:size-5 group-data-[collapsible=icon]:[&>div]:hidden"
     >
       {children}
     </SidebarMenuButton>

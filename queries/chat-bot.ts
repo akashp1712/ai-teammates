@@ -5,15 +5,30 @@ import { db } from "@/lib/db/client"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
 
 export function chatBotOptions() {
-  return sql<ChatBotOption[]>`(
-    select coalesce(jsonb_agg(
-      jsonb_build_object('id', ${bots.id}, 'name', ${bots.name}, 'avatar', ${bots.avatar})
-      order by ${chatMembers.joinedAt}, ${bots.id}
-    ), '[]'::jsonb)
-    from ${chatMembers}
-    join ${bots} on ${bots.id} = ${chatMembers.botId}
-    where ${chatMembers.chatId} = ${chats.id} and ${bots.userId} = ${chats.userId}
-  )`
+  return db
+    .select({
+      members: sql<ChatBotOption[]>`coalesce(jsonb_agg(
+        jsonb_build_object('id', ${bots.id}, 'name', ${bots.name}, 'avatar', ${bots.avatar})
+        order by ${chatMembers.joinedAt}, ${bots.id}
+      ), '[]'::jsonb)`.as("members"),
+    })
+    .from(chatMembers)
+    .innerJoin(bots, eq(bots.id, chatMembers.botId))
+    .where(and(eq(chatMembers.chatId, chats.id), eq(bots.userId, chats.userId)))
+    .as("chat_bot_options")
+}
+
+export async function getGroupChatBots(chatId: string) {
+  return db
+    .select({ id: bots.id, name: bots.name, job: bots.job })
+    .from(chats)
+    .innerJoin(chatMembers, eq(chatMembers.chatId, chats.id))
+    .innerJoin(
+      bots,
+      and(eq(bots.id, chatMembers.botId), eq(bots.userId, chats.userId))
+    )
+    .where(and(eq(chats.id, chatId), eq(chats.kind, "group")))
+    .orderBy(asc(chatMembers.joinedAt), asc(bots.id))
 }
 
 export function firstChatBot(botId?: string) {

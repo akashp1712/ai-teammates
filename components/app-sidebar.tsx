@@ -33,7 +33,11 @@ export async function AppSidebar() {
       content: (
         <>
           {chat.kind === "group" ? (
-            <GroupChatAvatar members={chat.members} fallbackSeed={chat.id} />
+            <GroupChatAvatar
+              members={chat.members}
+              fallbackSeed={chat.id}
+              className="group-data-[collapsible=icon]:size-5"
+            />
           ) : (
             <ChatAvatar
               seed={directBot?.avatar ?? chat.id}

@@ -1,7 +1,7 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { and, desc, eq } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import { bots, chats } from "@/lib/db/schema"
@@ -29,17 +29,19 @@ export async function getUserChatBots() {
 
 export async function getUserChats() {
   const { userId } = await auth.protect()
+  const chatBots = chatBotOptions()
 
   return db
     .select({
       id: chats.id,
       name: chats.name,
       kind: chats.kind,
-      members: chatBotOptions(),
+      members: chatBots.members,
       lastMessagePreview: chats.lastMessagePreview,
       lastMessageAt: chats.lastMessageAt,
     })
     .from(chats)
+    .innerJoinLateral(chatBots, sql`true`)
     .where(eq(chats.userId, userId))
     .orderBy(desc(chats.lastMessageAt), desc(chats.id))
 }

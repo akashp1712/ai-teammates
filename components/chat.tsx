@@ -13,7 +13,7 @@ import {
   type DynamicToolUIPart,
   type UIMessage,
 } from "ai"
-import { ChevronDownIcon, TerminalIcon } from "lucide-react"
+import { ArrowRightLeftIcon, ChevronDownIcon, TerminalIcon } from "lucide-react"
 import Image from "next/image"
 import { useId, useState } from "react"
 import { useForm } from "react-hook-form"
@@ -82,6 +82,20 @@ const toolLabels: Record<string, string> = {
   keyboard_type: "Type text",
   keyboard_press: "Press key",
   show_screen: "Show screen",
+  hand_off: "Hand off",
+}
+
+function MessageBotBadge({ bot }: { bot: ChatBotOption }) {
+  return (
+    <Badge
+      variant="secondary"
+      className="mr-1.5 max-w-32 align-baseline"
+      title={bot.name}
+    >
+      <ChatAvatar seed={bot.avatar} className="size-3.5 shrink-0" />
+      <span className="min-w-0 truncate">{bot.name}</span>
+    </Badge>
+  )
 }
 
 function ChatTool({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
@@ -89,6 +103,24 @@ function ChatTool({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
   if (name === "view_screen") return null
 
   const output = part.state === "output-available" ? part.output : undefined
+  if (
+    name === "hand_off" &&
+    output !== null &&
+    typeof output === "object" &&
+    "from" in output &&
+    "to" in output &&
+    typeof output.from === "string" &&
+    typeof output.to === "string"
+  ) {
+    return (
+      <p className="flex items-center gap-2 text-xs text-muted-foreground">
+        <ArrowRightLeftIcon aria-hidden="true" className="size-3 shrink-0" />
+        <span>
+          {output.from} handed off to {output.to}
+        </span>
+      </p>
+    )
+  }
   const screenshot =
     name === "show_screen" &&
     typeof output === "object" &&
@@ -246,30 +278,42 @@ function ChatView({
           )}
           {messages.map((message) => {
             const metadata = chatTurnDataSchema.safeParse(message.metadata)
-            const author =
-              message.role === "assistant" && metadata.success
-                ? groupMembers?.find((bot) => bot.id === metadata.data.botId)
-                : undefined
+            const messageBot = metadata.success
+              ? groupMembers?.find((bot) => bot.id === metadata.data.botId)
+              : undefined
+            const firstTextPart = messageBot
+              ? message.parts.findIndex(
+                  (part) => part.type === "text" && part.text.trim()
+                )
+              : -1
             return (
               <Message key={message.id} from={message.role}>
-                {author && (
-                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
-                    <ChatAvatar
-                      seed={author.avatar}
-                      className="size-4 shrink-0"
-                    />
-                    {author.name}
-                  </div>
+                {(message.role === "user" || !messageBot) && (
+                  <span className="sr-only">
+                    {message.role === "user" ? "You" : name}
+                  </span>
                 )}
-                <span className="sr-only">
-                  {message.role === "user" ? "You" : author ? "" : name}
-                </span>
                 <MessageContent>
                   {message.parts.map((part, index) => {
                     if (isToolUIPart(part)) {
                       return <ChatTool key={part.toolCallId} part={part} />
                     }
                     if (part.type !== "text") return null
+
+                    if (
+                      messageBot &&
+                      index === firstTextPart &&
+                      message.role === "assistant"
+                    ) {
+                      return (
+                        <div key={index}>
+                          <MessageBotBadge bot={messageBot} />
+                          <MessageResponse className="contents [&>:is(p,h1,h2,h3,h4,h5,h6):first-child]:inline">
+                            {part.text}
+                          </MessageResponse>
+                        </div>
+                      )
+                    }
 
                     return message.role === "assistant" ? (
                       <MessageResponse key={index}>{part.text}</MessageResponse>
@@ -278,6 +322,9 @@ function ChatView({
                         key={index}
                         className="wrap-anywhere whitespace-pre-wrap"
                       >
+                        {messageBot && index === firstTextPart && (
+                          <MessageBotBadge bot={messageBot} />
+                        )}
                         {part.text}
                       </p>
                     )
@@ -304,9 +351,10 @@ function ChatView({
           const failedMessage = error
             ? messages.findLast((message) => message.role === "user")
             : undefined
+          const metadata = selectedBot ? { botId: selectedBot.id } : undefined
           await sendMessage(
-            { text, messageId: failedMessage?.id },
-            selectedBot ? { metadata: { botId: selectedBot.id } } : undefined
+            { text, messageId: failedMessage?.id, metadata },
+            metadata ? { metadata } : undefined
           )
         })}
       >
