@@ -35,6 +35,9 @@ export const chats = pgTable(
     id: text("id").primaryKey().$defaultFn(nanoid),
     userId: text("user_id").notNull(),
     kind: chatKind("kind").notNull().default("direct"),
+    directBotId: text("direct_bot_id").references(() => bots.id, {
+      onDelete: "cascade",
+    }),
     name: text("name"),
     lastMessagePreview: text("last_message_preview"),
     lastMessageAt: timestamp("last_message_at", { withTimezone: true })
@@ -46,6 +49,11 @@ export const chats = pgTable(
   },
   (table) => [
     index("chats_user_id_idx").on(table.userId),
+    index("chats_direct_bot_id_idx").on(table.directBotId),
+    check(
+      "chats_direct_bot_check",
+      sql`(${table.kind} = 'direct') = (${table.directBotId} IS NOT NULL)`
+    ),
     check(
       "chats_direct_name_check",
       sql`${table.kind} <> 'direct' OR ${table.name} IS NULL`
@@ -72,11 +80,16 @@ export const chatMembers = pgTable(
   ]
 )
 
-export const chatsRelations = relations(chats, ({ many }) => ({
+export const chatsRelations = relations(chats, ({ many, one }) => ({
+  directBot: one(bots, {
+    fields: [chats.directBotId],
+    references: [bots.id],
+  }),
   members: many(chatMembers),
 }))
 
 export const botsRelations = relations(bots, ({ many }) => ({
+  directChats: many(chats),
   chatMemberships: many(chatMembers),
 }))
 

@@ -31,7 +31,8 @@ export default function RootLayout({
         geist.variable
       )}
     >
-      <body>
+      {/* Browser extensions can add attributes to body before hydration. */}
+      <body suppressHydrationWarning>
         <ClerkProvider
           appearance={{ theme: shadcn }}
           signInUrl="/sign-in"

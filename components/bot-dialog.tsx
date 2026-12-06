@@ -3,11 +3,23 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { PlusIcon, ShuffleIcon } from "lucide-react"
 import { nanoid } from "nanoid"
+import { useRouter } from "next/navigation"
 import { type ReactNode, useId, useState } from "react"
 import { useForm, useWatch } from "react-hook-form"
 
-import { createBot } from "@/actions/bot"
+import { createBot, deleteBot, updateBot } from "@/actions/bot"
 import { ChatAvatar } from "@/components/chat-avatar"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import {
   Dialog,
@@ -29,7 +41,11 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { Textarea } from "@/components/ui/textarea"
-import { createBotSchema, type CreateBotValues } from "@/lib/db/bot-validation"
+import {
+  createBotSchema,
+  type CreateBotValues,
+  type EditableBot,
+} from "@/lib/db/bot-validation"
 
 const presets = [
   {
@@ -60,51 +76,91 @@ const presets = [
 
 export function BotDialog({
   initialAvatar,
+  bot,
   trigger,
 }: {
-  initialAvatar: string
   trigger?: ReactNode
-}) {
+} & (
+  | { initialAvatar: string; bot?: never }
+  | { initialAvatar?: never; bot: EditableBot }
+)) {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string>()
   const formId = useId()
+  const defaultValues = {
+    name: bot?.name ?? "",
+    job: bot?.job ?? "",
+    instructions: bot?.instructions ?? "",
+    avatar: bot ? bot.avatar : initialAvatar,
+  }
   const form = useForm<CreateBotValues>({
     resolver: zodResolver(createBotSchema),
-    defaultValues: {
-      name: "",
-      job: "",
-      instructions: "",
-      avatar: initialAvatar,
-    },
+    defaultValues,
   })
   const avatar = useWatch({ control: form.control, name: "avatar" })
   const { errors, isSubmitting } = form.formState
+  const isBusy = isSubmitting || isDeleting
 
   async function onSubmit(values: CreateBotValues) {
+    if (confirmDelete) return
+
     try {
-      const result = await createBot(values)
+      const result = bot
+        ? await updateBot(bot.id, values)
+        : await createBot(values)
       if (!result.ok) {
         form.setError("root", { message: result.error })
         return
       }
     } catch {
-      form.setError("root", { message: "Could not create the bot. Try again." })
+      form.setError("root", {
+        message: bot
+          ? "Could not update the bot. Try again."
+          : "Could not create the bot. Try again.",
+      })
       return
     }
 
     setOpen(false)
-    form.reset({ name: "", job: "", instructions: "", avatar: nanoid() })
+    if (!bot) form.reset({ ...defaultValues, avatar: nanoid() })
+  }
+
+  async function onDelete() {
+    if (!bot || isBusy) return
+
+    setIsDeleting(true)
+    setDeleteError(undefined)
+    try {
+      const result = await deleteBot(bot.id)
+      if (!result.ok) {
+        setDeleteError(result.error)
+        return
+      }
+
+      setConfirmDelete(false)
+      setOpen(false)
+      router.replace("/")
+    } catch {
+      setDeleteError("Could not delete the bot. Try again.")
+    } finally {
+      setIsDeleting(false)
+    }
   }
 
   return (
     <Dialog
       open={open}
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && isSubmitting) {
+        if (!nextOpen && (isBusy || confirmDelete)) {
           details.cancel()
           return
         }
         setOpen(nextOpen)
-        if (!nextOpen) form.reset()
+        if (nextOpen && bot) form.reset(defaultValues)
+        if (!nextOpen && !bot) form.reset()
       }}
     >
       {trigger ?? (
@@ -133,45 +189,49 @@ export function BotDialog({
           <div className="min-h-0 overflow-y-auto p-5 sm:p-6">
             <DialogHeader className="mb-5 pr-8">
               <DialogTitle className="text-xl sm:text-[22px]">
-                New bot
+                {bot ? "Edit bot" : "New bot"}
               </DialogTitle>
               <DialogDescription className="text-base sm:text-lg">
-                Give it a face, a name, and a job to do.
+                {bot
+                  ? "Update its face, name, job, or instructions."
+                  : "Give it a face, a name, and a job to do."}
               </DialogDescription>
             </DialogHeader>
 
             <FieldGroup className="sm:gap-6">
-              <div
-                role="group"
-                aria-label="Bot presets"
-                className="flex flex-wrap gap-2"
-              >
-                {presets.map((preset) => (
-                  <Button
-                    key={preset.job}
-                    type="button"
-                    variant="outline"
-                    disabled={isSubmitting}
-                    className="h-9 rounded-full bg-muted/40 px-3 text-base sm:h-10 sm:text-lg"
-                    onClick={() => {
-                      form.setValue("name", preset.name, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                      form.setValue("job", preset.job, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                      form.setValue("instructions", preset.instructions, {
-                        shouldDirty: true,
-                        shouldValidate: true,
-                      })
-                    }}
-                  >
-                    {preset.job}
-                  </Button>
-                ))}
-              </div>
+              {!bot && (
+                <div
+                  role="group"
+                  aria-label="Bot presets"
+                  className="flex flex-wrap gap-2"
+                >
+                  {presets.map((preset) => (
+                    <Button
+                      key={preset.job}
+                      type="button"
+                      variant="outline"
+                      disabled={isSubmitting}
+                      className="h-9 rounded-full bg-muted/40 px-3 text-base sm:h-10 sm:text-lg"
+                      onClick={() => {
+                        form.setValue("name", preset.name, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        })
+                        form.setValue("job", preset.job, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        })
+                        form.setValue("instructions", preset.instructions, {
+                          shouldDirty: true,
+                          shouldValidate: true,
+                        })
+                      }}
+                    >
+                      {preset.job}
+                    </Button>
+                  ))}
+                </div>
+              )}
 
               <div className="mb-2 flex items-start gap-3 sm:gap-4">
                 <ChatAvatar
@@ -260,14 +320,66 @@ export function BotDialog({
             </FieldGroup>
           </div>
 
-          <DialogFooter className="mx-0 mb-0 flex-row justify-end rounded-none bg-muted/40 p-5 sm:p-6">
+          <DialogFooter className="mx-0 mb-0 flex-row flex-wrap justify-end rounded-none bg-muted/40 p-5 sm:p-6">
+            {bot && (
+              <AlertDialog
+                open={confirmDelete}
+                onOpenChange={(nextOpen, details) => {
+                  if (!nextOpen && isDeleting) {
+                    details.cancel()
+                    return
+                  }
+                  setConfirmDelete(nextOpen)
+                  setDeleteError(undefined)
+                }}
+              >
+                <AlertDialogTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="lg"
+                      disabled={isBusy}
+                      className="mr-auto h-10 rounded-xl text-base sm:h-11 sm:text-lg"
+                    />
+                  }
+                >
+                  Delete bot
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle className="wrap-anywhere">
+                      Delete {bot.name}?
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This permanently deletes the bot and its direct chats. The
+                      bot will also be removed from any group chats.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  {deleteError && <FieldError>{deleteError}</FieldError>}
+                  <AlertDialogFooter>
+                    <AlertDialogCancel type="button" disabled={isDeleting}>
+                      Cancel
+                    </AlertDialogCancel>
+                    <AlertDialogAction
+                      type="button"
+                      variant="destructive"
+                      disabled={isBusy}
+                      onClick={onDelete}
+                    >
+                      {isDeleting ? "Deleting…" : "Delete bot"}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
             <DialogClose
               render={
                 <Button
                   type="button"
                   variant="outline"
                   size="lg"
-                  disabled={isSubmitting}
+                  disabled={isBusy}
                   className="h-10 rounded-xl text-base sm:h-11 sm:text-lg"
                 />
               }
@@ -277,10 +389,16 @@ export function BotDialog({
             <Button
               type="submit"
               size="lg"
-              disabled={isSubmitting}
+              disabled={isBusy}
               className="h-10 rounded-xl text-base sm:h-11 sm:text-lg"
             >
-              {isSubmitting ? "Creating…" : "Create bot"}
+              {bot
+                ? isSubmitting
+                  ? "Saving…"
+                  : "Save changes"
+                : isSubmitting
+                  ? "Creating…"
+                  : "Create bot"}
             </Button>
           </DialogFooter>
         </form>

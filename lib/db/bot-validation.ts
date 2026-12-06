@@ -15,3 +15,8 @@ export const createBotSchema = botInsertSchema
   .required({ avatar: true })
 
 export type CreateBotValues = z.infer<typeof createBotSchema>
+
+export type EditableBot = Pick<
+  typeof bots.$inferSelect,
+  "id" | "name" | "job" | "instructions" | "avatar"
+>
