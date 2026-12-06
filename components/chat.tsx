@@ -205,7 +205,7 @@ function ChatView({
   return (
     <div className="mx-auto flex min-h-0 w-full max-w-3xl flex-1 flex-col">
       <Conversation className="min-h-0" aria-label="Chat messages">
-        <ConversationContent>
+        <ConversationContent scrollClassName="overscroll-contain">
           {messages.length === 0 && (
             <ConversationEmptyState
               title={`Chat with ${name}`}

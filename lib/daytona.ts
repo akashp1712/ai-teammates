@@ -8,6 +8,20 @@ import {
 } from "@daytona/sdk"
 
 const daytona = new Daytona()
+const noVncPort = 6080
+
+export async function getDesktopWebSocketUrl(sandboxId: string) {
+  const sandbox = await daytona.v0.get(sandboxId)
+  if (sandbox.state !== "started") await sandbox.start(60)
+  if (!(await sandbox.computerUse.getProcessStatus("novnc")).running) {
+    await sandbox.computerUse.start()
+  }
+
+  const { url } = await sandbox.getSignedPreviewUrl(noVncPort, 3600)
+  const socket = new URL("/websockify", url)
+  socket.protocol = "wss:"
+  return socket.toString()
+}
 
 export async function createBotSandbox(botId: string) {
   const client = daytona.v0

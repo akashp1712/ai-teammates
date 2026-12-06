@@ -15,6 +15,7 @@ export async function getChat(chatId: string) {
     .select({
       id: chats.id,
       name: chats.name,
+      sandboxId: firstBot.sandboxId,
       bot: {
         id: firstBot.botId,
         name: firstBot.name,
