@@ -1,7 +1,7 @@
 "use server"
 
 import { auth as clerkAuth } from "@clerk/nextjs/server"
-import { and, eq, inArray } from "drizzle-orm"
+import { and, eq, exists, notInArray, sql } from "drizzle-orm"
 import { nanoid } from "nanoid"
 import { revalidatePath } from "next/cache"
 import { notFound } from "next/navigation"
@@ -14,7 +14,8 @@ import { chatTurnDataSchema } from "@/lib/chat-validation"
 import { getDesktopWebSocketUrl } from "@/lib/daytona"
 import { db } from "@/lib/db"
 import { createGroupChatSchema } from "@/lib/db/group-chat-validation"
-import { bots, chatMembers, chats } from "@/lib/db/schema"
+import { chatMembers, chats } from "@/lib/db/schema"
+import { ownsChatBots } from "@/queries/bots"
 import { getChat } from "@/queries/chat"
 import type { chatAgent } from "@/trigger/chat"
 
@@ -36,12 +37,7 @@ export async function createGroupChat(
   const chatId = nanoid()
 
   try {
-    const ownedBots = await db
-      .select({ id: bots.id })
-      .from(bots)
-      .where(and(eq(bots.userId, userId), inArray(bots.id, botIds)))
-
-    if (ownedBots.length !== botIds.length) {
+    if (!(await ownsChatBots(userId, botIds))) {
       return { ok: false, error: "Some selected bots are no longer available." }
     }
 
@@ -55,6 +51,96 @@ export async function createGroupChat(
 
   revalidatePath("/", "layout")
   return { ok: true, chatId }
+}
+
+function ownedGroupChat(chatId: string, userId: string) {
+  return and(
+    eq(chats.id, chatId),
+    eq(chats.userId, userId),
+    eq(chats.kind, "group")
+  )
+}
+
+export async function updateGroupChat(
+  chatId: string,
+  input: unknown
+): Promise<{ ok: true; chatId: string } | { ok: false; error: string }> {
+  const { userId } = await clerkAuth()
+  if (!userId) return { ok: false, error: "Sign in again to edit this group." }
+
+  const parsed = createGroupChatSchema.safeParse(input)
+  if (!parsed.success)
+    return { ok: false, error: "Check the group details and try again." }
+
+  const { name, botIds } = parsed.data
+  const scope = ownedGroupChat(chatId, userId)
+
+  try {
+    if (!(await ownsChatBots(userId, botIds))) {
+      return { ok: false, error: "Some selected bots are no longer available." }
+    }
+
+    const selectedBotIds = sql.join(
+      botIds.map((id) => sql`${id}`),
+      sql`, `
+    )
+    const [updated] = await db.batch([
+      // Update the parent first so concurrent edits serialize on the chat row.
+      db.update(chats).set({ name }).where(scope).returning({ id: chats.id }),
+      db
+        .delete(chatMembers)
+        .where(
+          and(
+            eq(chatMembers.chatId, chatId),
+            notInArray(chatMembers.botId, botIds),
+            exists(db.select({ id: chats.id }).from(chats).where(scope))
+          )
+        ),
+      db
+        .insert(chatMembers)
+        .select(
+          db
+            .select({
+              chatId: chats.id,
+              botId: sql<string>`unnest(ARRAY[${selectedBotIds}]::text[])`.as(
+                "bot_id"
+              ),
+              joinedAt: sql<Date>`now()`.as("joined_at"),
+            })
+            .from(chats)
+            .where(scope)
+        )
+        .onConflictDoNothing(),
+    ])
+
+    if (!updated.length) return { ok: false, error: "Group chat not found." }
+  } catch {
+    return { ok: false, error: "Could not save the group chat. Try again." }
+  }
+
+  revalidatePath("/", "layout")
+  return { ok: true, chatId }
+}
+
+export async function deleteGroupChat(
+  chatId: string
+): Promise<{ ok: true } | { ok: false; error: string }> {
+  const { userId } = await clerkAuth()
+  if (!userId)
+    return { ok: false, error: "Sign in again to delete this group." }
+
+  try {
+    const [deleted] = await db
+      .delete(chats)
+      .where(ownedGroupChat(chatId, userId))
+      .returning({ id: chats.id })
+    if (!deleted) return { ok: false, error: "Group chat not found." }
+  } catch {
+    return { ok: false, error: "Could not delete the group chat. Try again." }
+  }
+
+  revalidatePath("/", "layout")
+  return { ok: true }
 }
 
 export async function loadChatDesktop(

@@ -69,6 +69,7 @@ type ChatConversationProps = {
   chatId: string
   name: string
   groupMembers?: ChatBotOption[]
+  groupBots?: ChatBotOption[]
 }
 
 const toolLabels: Record<string, string> = {
@@ -100,7 +101,7 @@ function MessageBotBadge({ bot }: { bot: ChatBotOption }) {
 
 function ChatTool({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
   const name = getToolName(part)
-  if (name === "view_screen") return null
+  if (name === "view_screen" || name === "recall_memory") return null
 
   const output = part.state === "output-available" ? part.output : undefined
   if (
@@ -195,6 +196,7 @@ export function ChatConversation({
   chatId,
   name,
   groupMembers,
+  groupBots,
 }: ChatConversationProps) {
   const [selectedBotId, setSelectedBotId] = useState<string>()
   const selectedBot =
@@ -225,6 +227,7 @@ export function ChatConversation({
       chatId={chatId}
       name={name}
       groupMembers={groupMembers}
+      groupBots={groupBots}
       selectedBot={selectedBot}
       onBotChange={setSelectedBotId}
       initialMessages={messages}
@@ -237,6 +240,7 @@ function ChatView({
   chatId,
   name,
   groupMembers,
+  groupBots,
   selectedBot,
   onBotChange,
   initialMessages,
@@ -279,7 +283,9 @@ function ChatView({
           {messages.map((message) => {
             const metadata = chatTurnDataSchema.safeParse(message.metadata)
             const messageBot = metadata.success
-              ? groupMembers?.find((bot) => bot.id === metadata.data.botId)
+              ? (groupBots ?? groupMembers)?.find(
+                  (bot) => bot.id === metadata.data.botId
+                )
               : undefined
             const firstTextPart = messageBot
               ? message.parts.findIndex(

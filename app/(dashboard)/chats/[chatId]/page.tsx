@@ -7,6 +7,7 @@ import {
 } from "@/components/chat-desktop-panel"
 import { ChatHeader } from "@/components/chat-header"
 import { ResizablePanel, ResizablePanelGroup } from "@/components/ui/resizable"
+import { getUserChatBots } from "@/queries/bots"
 import { getChat } from "@/queries/chat"
 
 export default async function ChatPage({
@@ -20,20 +21,24 @@ export default async function ChatPage({
   if (!chat) notFound()
 
   const name = chat.bot?.name ?? chat.name ?? "Chat"
-  const groupMembers = chat.kind === "group" ? chat.members : undefined
+  const group =
+    chat.kind === "group"
+      ? { id: chat.id, members: chat.members, bots: await getUserChatBots() }
+      : undefined
   const conversation = (
     <div className="flex h-full min-h-0 min-w-0 flex-col">
       <ChatHeader
         name={name}
         avatarSeed={chat.bot?.avatar ?? chat.id}
         bot={chat.bot}
-        groupMembers={groupMembers}
+        group={group}
       />
       <ChatConversation
         key={chat.id}
         chatId={chat.id}
         name={name}
-        groupMembers={groupMembers}
+        groupMembers={group?.members}
+        groupBots={group?.bots}
       />
     </div>
   )

@@ -1,7 +1,7 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, inArray, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import { bots, chats } from "@/lib/db/schema"
@@ -25,6 +25,15 @@ export async function getUserChatBots() {
     .from(bots)
     .where(eq(bots.userId, userId))
     .orderBy(desc(bots.createdAt), desc(bots.id))
+}
+
+export async function ownsChatBots(userId: string, botIds: string[]) {
+  const owned = await db
+    .select({ id: bots.id })
+    .from(bots)
+    .where(and(eq(bots.userId, userId), inArray(bots.id, botIds)))
+
+  return owned.length === botIds.length
 }
 
 export async function getUserChats() {

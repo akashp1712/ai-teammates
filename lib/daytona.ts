@@ -7,6 +7,8 @@ import {
   DaytonaNotFoundError,
 } from "@daytona/sdk"
 
+import { botMemoryFile } from "@/lib/bot-memory"
+
 const daytona = new Daytona()
 const noVncPort = 6080
 
@@ -34,6 +36,7 @@ export async function createBotSandbox(botId: string) {
       autoDeleteInterval: -1,
     })
     sandboxId = sandbox.id
+    await sandbox.fs.uploadFile(Buffer.alloc(0), botMemoryFile, 10)
     await sandbox.stop()
     return sandboxId
   } catch (error) {

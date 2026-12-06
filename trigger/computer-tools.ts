@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto"
 
-import { Daytona } from "@daytona/sdk"
+import { Daytona, DaytonaNotFoundError } from "@daytona/sdk"
 import { tool } from "ai"
 import { z } from "zod"
 
+import { botMemoryFile } from "@/lib/bot-memory"
 import { getChatBot } from "@/queries/chat-bot"
 
 const coordinates = {
@@ -12,6 +13,59 @@ const coordinates = {
 }
 const path = z.string().min(1).max(1024)
 const textLimit = 16_384
+
+type Sandbox = Awaited<ReturnType<Daytona["v0"]["get"]>>
+
+async function readTextFile(fs: Sandbox["fs"], path: string) {
+  const info = await fs.getFileDetails(path)
+  if (info.isDir || info.size > textLimit) {
+    throw new Error("Choose a text file up to 16 KB.")
+  }
+  if (info.size === 0) return ""
+  const stream = await fs.downloadFileStream(path, 10)
+  const chunks: Buffer[] = []
+  let size = 0
+  for await (const chunk of stream) {
+    const bytes = Buffer.from(chunk)
+    size += bytes.length
+    if (size > textLimit) throw new Error("Choose a text file up to 16 KB.")
+    chunks.push(bytes)
+  }
+  return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks))
+}
+
+export function recallMemory(getSandboxId: () => string | null | undefined) {
+  let memory: { id: string; text: string } | undefined
+
+  return tool({
+    description:
+      "Privately recall saved notes from your own sandbox's MEMORY.md.",
+    inputSchema: z.object({}),
+    execute: async () => {
+      const sandboxId = getSandboxId()
+      if (!sandboxId) throw new Error("This bot has no sandbox.")
+
+      const sandbox = await new Daytona().v0.get(sandboxId)
+      if (sandbox.state !== "started") await sandbox.start(60)
+
+      const text = await readTextFile(sandbox.fs, botMemoryFile).catch(
+        (error) => {
+          if (error instanceof DaytonaNotFoundError) return ""
+          throw error
+        }
+      )
+      memory = { id: randomUUID(), text }
+      return { id: memory.id }
+    },
+    toModelOutput: ({ output }) => ({
+      type: "text",
+      value:
+        memory && memory.id === output.id
+          ? memory.text || "There are no saved notes."
+          : "Earlier memory lookup expired. Recall again if needed.",
+    }),
+  })
+}
 
 const localCommands = {
   pwd: "pwd",
@@ -90,28 +144,9 @@ export function computerTools(chatId: string) {
     read_file: tool({
       description: "Read a UTF-8 text file in the sandbox.",
       inputSchema: z.object({ path }),
-      execute: async ({ path }) => {
-        const fs = (await getSandbox()).fs
-        const info = await fs.getFileDetails(path)
-        if (info.isDir || info.size > textLimit) {
-          throw new Error("Choose a text file up to 16 KB.")
-        }
-        const stream = await fs.downloadFileStream(path, 10)
-        const chunks: Buffer[] = []
-        let size = 0
-        for await (const chunk of stream) {
-          const bytes = Buffer.from(chunk)
-          size += bytes.length
-          if (size > textLimit)
-            throw new Error("Choose a text file up to 16 KB.")
-          chunks.push(bytes)
-        }
-        return {
-          text: new TextDecoder("utf-8", { fatal: true }).decode(
-            Buffer.concat(chunks)
-          ),
-        }
-      },
+      execute: async ({ path }) => ({
+        text: await readTextFile((await getSandbox()).fs, path),
+      }),
     }),
     write_file: tool({
       description: "Create or replace a UTF-8 text file in the sandbox.",

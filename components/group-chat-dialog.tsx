@@ -2,11 +2,26 @@
 
 import { zodResolver } from "@hookform/resolvers/zod"
 import { useRouter } from "next/navigation"
-import { useId } from "react"
+import { useId, useState, type ReactNode } from "react"
 import { Controller, useForm } from "react-hook-form"
 
-import { createGroupChat } from "@/actions/chat"
+import {
+  createGroupChat,
+  deleteGroupChat,
+  updateGroupChat,
+} from "@/actions/chat"
 import { ChatAvatar } from "@/components/chat-avatar"
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog"
 import { Button } from "@/components/ui/button"
 import { Checkbox } from "@/components/ui/checkbox"
 import {
@@ -35,51 +50,97 @@ import {
 
 export function GroupChatDialog({
   bots,
-  open,
+  group,
+  trigger,
+  open: controlledOpen,
   onOpenChange,
 }: {
   bots: ChatBotOption[]
-  open: boolean
-  onOpenChange: (open: boolean) => void
+  group?: { id: string; name: string; botIds: string[] }
+  trigger?: ReactNode
+  open?: boolean
+  onOpenChange?: (open: boolean) => void
 }) {
   const router = useRouter()
   const formId = useId()
+  const [open, setOpen] = useState(false)
+  const [confirmDelete, setConfirmDelete] = useState(false)
+  const [isDeleting, setIsDeleting] = useState(false)
+  const [deleteError, setDeleteError] = useState<string>()
+  const defaultValues = { name: group?.name ?? "", botIds: group?.botIds ?? [] }
   const form = useForm<GroupChatValues>({
     resolver: zodResolver(createGroupChatSchema),
-    defaultValues: { name: "", botIds: [] },
+    defaultValues,
   })
   const { errors, isSubmitting } = form.formState
+  const isBusy = isSubmitting || isDeleting
+
+  function changeOpen(nextOpen: boolean) {
+    if (controlledOpen === undefined) setOpen(nextOpen)
+    onOpenChange?.(nextOpen)
+  }
 
   async function onSubmit(values: GroupChatValues) {
+    if (confirmDelete) return
     try {
-      const result = await createGroupChat(values)
+      const result = group
+        ? await updateGroupChat(group.id, values)
+        : await createGroupChat(values)
       if (!result.ok) {
         form.setError("root", { message: result.error })
         return
       }
 
-      form.reset()
-      onOpenChange(false)
-      router.push(`/chats/${encodeURIComponent(result.chatId)}`)
+      changeOpen(false)
+      if (!group) {
+        form.reset()
+        router.push(`/chats/${encodeURIComponent(result.chatId)}`)
+      }
     } catch {
       form.setError("root", {
-        message: "Could not create the group chat. Try again.",
+        message: group
+          ? "Could not save the group chat. Try again."
+          : "Could not create the group chat. Try again.",
       })
+    }
+  }
+
+  async function onDelete() {
+    if (!group || isBusy) return
+
+    setIsDeleting(true)
+    setDeleteError(undefined)
+    try {
+      const result = await deleteGroupChat(group.id)
+      if (!result.ok) {
+        setDeleteError(result.error)
+        return
+      }
+
+      setConfirmDelete(false)
+      changeOpen(false)
+      router.replace("/")
+    } catch {
+      setDeleteError("Could not delete the group chat. Try again.")
+    } finally {
+      setIsDeleting(false)
     }
   }
 
   return (
     <Dialog
-      open={open}
+      open={controlledOpen ?? open}
       onOpenChange={(nextOpen, details) => {
-        if (!nextOpen && isSubmitting) {
+        if (!nextOpen && (isBusy || confirmDelete)) {
           details.cancel()
           return
         }
-        if (!nextOpen) form.reset()
-        onOpenChange(nextOpen)
+        if (nextOpen && group) form.reset(defaultValues)
+        if (!nextOpen && !group) form.reset()
+        changeOpen(nextOpen)
       }}
     >
+      {trigger}
       <DialogContent
         overlayClassName="bg-black/75"
         className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-sm"
@@ -91,7 +152,9 @@ export function GroupChatDialog({
         >
           <div className="min-h-0 overflow-y-auto p-4">
             <DialogHeader className="mb-5 pr-8">
-              <DialogTitle>New group chat</DialogTitle>
+              <DialogTitle>
+                {group ? "Edit group chat" : "New group chat"}
+              </DialogTitle>
               <DialogDescription>
                 Name the group and pick which bots are in it.
               </DialogDescription>
@@ -103,7 +166,7 @@ export function GroupChatDialog({
                 <Input
                   id={`${formId}-name`}
                   placeholder="Weekend plans"
-                  disabled={isSubmitting}
+                  disabled={isBusy}
                   aria-invalid={!!errors.name}
                   aria-describedby={
                     errors.name ? `${formId}-name-error` : undefined
@@ -121,7 +184,9 @@ export function GroupChatDialog({
                 <FieldLegend>Bots</FieldLegend>
                 {bots.length < 2 && (
                   <p className="text-sm text-muted-foreground">
-                    Create at least two bots to start a group chat.
+                    {group
+                      ? "A group chat needs at least two bots."
+                      : "Create at least two bots to start a group chat."}
                   </p>
                 )}
                 <Controller
@@ -142,7 +207,7 @@ export function GroupChatDialog({
                               id={id}
                               ref={index === 0 ? field.ref : undefined}
                               checked={field.value.includes(bot.id)}
-                              disabled={isSubmitting}
+                              disabled={isBusy}
                               onBlur={field.onBlur}
                               aria-invalid={fieldState.invalid}
                               aria-describedby={
@@ -182,20 +247,73 @@ export function GroupChatDialog({
               <FieldError errors={[errors.root]} />
             </FieldGroup>
           </div>
-          <DialogFooter className="mx-0 mb-0 flex-row justify-end rounded-none bg-muted/40 p-4">
+          <DialogFooter className="mx-0 mb-0 flex-row flex-wrap justify-end rounded-none bg-muted/40 p-4">
+            {group && (
+              <AlertDialog
+                open={confirmDelete}
+                onOpenChange={(nextOpen, details) => {
+                  if (!nextOpen && isDeleting) {
+                    details.cancel()
+                    return
+                  }
+                  setDeleteError(undefined)
+                  setConfirmDelete(nextOpen)
+                }}
+              >
+                <AlertDialogTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      disabled={isBusy}
+                      className="mr-auto"
+                    />
+                  }
+                >
+                  Delete group
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle className="wrap-anywhere">
+                      Delete {group.name}?
+                    </AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This removes the group chat from your account. Its bots
+                      will still be available in other chats.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  {deleteError && <FieldError>{deleteError}</FieldError>}
+                  <AlertDialogFooter>
+                    <AlertDialogCancel type="button" disabled={isDeleting}>
+                      Cancel
+                    </AlertDialogCancel>
+                    <AlertDialogAction
+                      type="button"
+                      variant="destructive"
+                      disabled={isBusy}
+                      onClick={onDelete}
+                    >
+                      {isDeleting ? "Deleting…" : "Delete group"}
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
+            )}
             <DialogClose
               render={
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={isSubmitting}
-                />
+                <Button type="button" variant="outline" disabled={isBusy} />
               }
             >
               Cancel
             </DialogClose>
-            <Button type="submit" disabled={isSubmitting || bots.length < 2}>
-              {isSubmitting ? "Creating…" : "Create group"}
+            <Button type="submit" disabled={isBusy || bots.length < 2}>
+              {group
+                ? isSubmitting
+                  ? "Saving…"
+                  : "Save changes"
+                : isSubmitting
+                  ? "Creating…"
+                  : "Create group"}
             </Button>
           </DialogFooter>
         </form>
