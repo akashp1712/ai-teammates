@@ -1,11 +1,21 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
-import { chats } from "@/lib/db/schema"
+import { bots, chats } from "@/lib/db/schema"
 import { firstChatBot } from "@/queries/chat-bot"
+
+export async function getBotSandbox(botId: string, userId: string) {
+  const [bot] = await db
+    .select({ sandboxId: bots.sandboxId })
+    .from(bots)
+    .where(and(eq(bots.id, botId), eq(bots.userId, userId)))
+    .limit(1)
+
+  return bot
+}
 
 export async function getUserChats() {
   const { userId } = await auth.protect()

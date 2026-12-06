@@ -5,13 +5,15 @@ import { and, eq } from "drizzle-orm"
 import { nanoid } from "nanoid"
 import { refresh, revalidatePath } from "next/cache"
 
+import { createBotSandbox, deleteBotSandbox } from "@/lib/daytona"
 import { db } from "@/lib/db"
 import { createBotSchema } from "@/lib/db/bot-validation"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
+import { getBotSandbox } from "@/queries/bots"
 
 export async function createBot(
   input: unknown
-): Promise<{ ok: true } | { ok: false; error: string }> {
+): Promise<{ ok: true; chatId: string } | { ok: false; error: string }> {
   const { userId, isAuthenticated } = await auth()
 
   if (!isAuthenticated || !userId) {
@@ -27,6 +29,16 @@ export async function createBot(
   const botId = nanoid()
   const chatId = nanoid()
 
+  let sandboxId: string
+  try {
+    sandboxId = await createBotSandbox(botId)
+  } catch {
+    return {
+      ok: false,
+      error: "Could not set up the bot’s sandbox. Try again.",
+    }
+  }
+
   try {
     await db.batch([
       db.insert(bots).values({
@@ -36,6 +48,7 @@ export async function createBot(
         job,
         avatar,
         instructions: instructions || null,
+        sandboxId,
       }),
       db
         .insert(chats)
@@ -43,11 +56,24 @@ export async function createBot(
       db.insert(chatMembers).values({ chatId, botId }),
     ])
   } catch {
-    return { ok: false, error: "Could not create the bot. Try again." }
+    try {
+      // A lost response does not mean the database rejected the transaction.
+      const savedBot = await getBotSandbox(botId, userId)
+      if (!savedBot) {
+        await deleteBotSandbox(sandboxId)
+        return { ok: false, error: "Could not create the bot. Try again." }
+      }
+    } catch {
+      console.error("Could not reconcile the bot and its Daytona sandbox.", {
+        botId,
+        sandboxId,
+      })
+      return { ok: false, error: "Could not confirm that the bot was created." }
+    }
   }
 
   revalidatePath("/")
-  return { ok: true }
+  return { ok: true, chatId }
 }
 
 export async function updateBot(
@@ -99,14 +125,18 @@ export async function deleteBot(
   }
 
   try {
-    const [deleted] = await db
-      .delete(bots)
-      .where(and(eq(bots.id, botId), eq(bots.userId, userId)))
-      .returning({ id: bots.id })
-
-    if (!deleted) {
+    const bot = await getBotSandbox(botId, userId)
+    if (!bot) {
       return { ok: false, error: "Bot not found." }
     }
+
+    if (bot.sandboxId) {
+      await deleteBotSandbox(bot.sandboxId)
+    }
+
+    await db
+      .delete(bots)
+      .where(and(eq(bots.id, botId), eq(bots.userId, userId)))
   } catch {
     return { ok: false, error: "Could not delete the bot. Try again." }
   }

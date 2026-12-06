@@ -6,7 +6,15 @@ import {
   useLoadTranscript,
   useTriggerChatTransport,
 } from "@trigger.dev/sdk/chat/react"
-import type { UIMessage } from "ai"
+import {
+  getToolName,
+  isToolUIPart,
+  type ToolUIPart,
+  type DynamicToolUIPart,
+  type UIMessage,
+} from "ai"
+import { ChevronDownIcon, TerminalIcon } from "lucide-react"
+import Image from "next/image"
 import { useId } from "react"
 import { useForm } from "react-hook-form"
 import type { z } from "zod"
@@ -28,6 +36,12 @@ import {
   MessageResponse,
 } from "@/components/ai-elements/message"
 import { Button } from "@/components/ui/button"
+import { Badge } from "@/components/ui/badge"
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+} from "@/components/ui/collapsible"
 import {
   Field,
   FieldError,
@@ -41,6 +55,94 @@ import type { chatAgent } from "@/trigger/chat"
 type ChatConversationProps = {
   chatId: string
   name: string
+}
+
+const toolLabels: Record<string, string> = {
+  bash: "Run command",
+  read_file: "Read file",
+  write_file: "Write file",
+  list_files: "List files",
+  mouse_click: "Click",
+  mouse_move: "Move pointer",
+  mouse_scroll: "Scroll",
+  keyboard_type: "Type text",
+  keyboard_press: "Press key",
+  show_screen: "Show screen",
+}
+
+function ChatTool({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
+  const name = getToolName(part)
+  if (name === "view_screen") return null
+
+  const output = part.state === "output-available" ? part.output : undefined
+  const screenshot =
+    name === "show_screen" &&
+    typeof output === "object" &&
+    output !== null &&
+    "screenshot" in output &&
+    typeof output.screenshot === "string" &&
+    /^data:image\/jpeg;base64,[A-Za-z0-9+/]+={0,2}$/.test(output.screenshot)
+      ? output.screenshot
+      : undefined
+  const failed = part.state === "output-error" || part.state === "output-denied"
+  const status = failed
+    ? "Failed"
+    : part.state === "output-available"
+      ? "Done"
+      : part.state === "input-streaming"
+        ? "Preparing"
+        : "Running"
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <Collapsible className="min-w-0 rounded-lg border">
+        <CollapsibleTrigger
+          render={<Button variant="ghost" size="sm" />}
+          className="w-full justify-start"
+        >
+          <TerminalIcon data-icon="inline-start" />
+          {toolLabels[name] ?? name}
+          <Badge variant="secondary" className="ml-auto">
+            {status}
+          </Badge>
+          <ChevronDownIcon data-icon="inline-end" />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="flex flex-col gap-2 px-3 pb-3 text-xs">
+          {part.input !== undefined && part.state !== "input-streaming" && (
+            <div className="flex flex-col gap-1">
+              <p className="font-medium">Input</p>
+              <pre className="max-h-48 overflow-auto wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                {JSON.stringify(part.input, null, 2)}
+              </pre>
+            </div>
+          )}
+          {output !== undefined && name !== "show_screen" && (
+            <div className="flex flex-col gap-1">
+              <p className="font-medium">Result</p>
+              <pre className="max-h-48 overflow-auto wrap-anywhere whitespace-pre-wrap text-muted-foreground">
+                {JSON.stringify(output, null, 2)}
+              </pre>
+            </div>
+          )}
+          {failed && (
+            <p className="text-destructive">
+              The tool could not complete this action.
+            </p>
+          )}
+        </CollapsibleContent>
+      </Collapsible>
+      {screenshot && (
+        <Image
+          src={screenshot}
+          alt="Screenshot of the bot’s sandbox desktop"
+          width={1280}
+          height={720}
+          unoptimized
+          className="h-auto w-full rounded-lg border"
+        />
+      )}
+    </div>
+  )
 }
 
 export function ChatConversation({ chatId, name }: ChatConversationProps) {
@@ -117,6 +219,9 @@ function ChatView({
               </span>
               <MessageContent>
                 {message.parts.map((part, index) => {
+                  if (isToolUIPart(part)) {
+                    return <ChatTool key={part.toolCallId} part={part} />
+                  }
                   if (part.type !== "text") return null
 
                   return message.role === "assistant" ? (

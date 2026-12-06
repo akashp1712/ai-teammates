@@ -11,6 +11,7 @@ export function firstChatBot() {
       avatar: bots.avatar,
       job: bots.job,
       instructions: bots.instructions,
+      sandboxId: bots.sandboxId,
     })
     .from(chatMembers)
     .innerJoin(
@@ -32,6 +33,7 @@ export async function getChatBot(chatId: string) {
         name: firstBot.name,
         job: firstBot.job,
         instructions: firstBot.instructions,
+        sandboxId: firstBot.sandboxId,
       },
     })
     .from(chats)

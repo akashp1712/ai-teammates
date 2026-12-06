@@ -115,6 +115,12 @@ export function BotDialog({
         form.setError("root", { message: result.error })
         return
       }
+
+      setOpen(false)
+      if ("chatId" in result && typeof result.chatId === "string") {
+        form.reset({ ...defaultValues, avatar: nanoid() })
+        router.push(`/chats/${encodeURIComponent(result.chatId)}`)
+      }
     } catch {
       form.setError("root", {
         message: bot
@@ -123,9 +129,6 @@ export function BotDialog({
       })
       return
     }
-
-    setOpen(false)
-    if (!bot) form.reset({ ...defaultValues, avatar: nanoid() })
   }
 
   async function onDelete() {

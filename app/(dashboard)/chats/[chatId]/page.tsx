@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation"
 
-import { ChatConversation } from "@/components/chat-conversation"
+import { ChatConversation } from "@/components/chat"
 import { ChatHeader } from "@/components/chat-header"
 import { getChat } from "@/queries/chat"
 
