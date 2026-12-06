@@ -3,7 +3,7 @@
 import { zodResolver } from "@hookform/resolvers/zod"
 import { PlusIcon, ShuffleIcon } from "lucide-react"
 import { nanoid } from "nanoid"
-import { useId, useState } from "react"
+import { type ReactNode, useId, useState } from "react"
 import { useForm, useWatch } from "react-hook-form"
 
 import { createBot } from "@/actions/bot"
@@ -58,7 +58,13 @@ const presets = [
   },
 ]
 
-export function BotDialog({ initialAvatar }: { initialAvatar: string }) {
+export function BotDialog({
+  initialAvatar,
+  trigger,
+}: {
+  initialAvatar: string
+  trigger?: ReactNode
+}) {
   const [open, setOpen] = useState(false)
   const formId = useId()
   const form = useForm<CreateBotValues>({
@@ -101,18 +107,20 @@ export function BotDialog({ initialAvatar }: { initialAvatar: string }) {
         if (!nextOpen) form.reset()
       }}
     >
-      <DialogTrigger
-        render={
-          <Button
-            variant="secondary"
-            size="lg"
-            className="h-12 gap-2.5 rounded-2xl px-4 text-lg sm:text-[22px]"
-          />
-        }
-      >
-        <PlusIcon data-icon="inline-start" aria-hidden="true" />
-        Create a new bot
-      </DialogTrigger>
+      {trigger ?? (
+        <DialogTrigger
+          render={
+            <Button
+              variant="secondary"
+              size="lg"
+              className="h-12 gap-2.5 rounded-2xl px-4 text-lg sm:text-[22px]"
+            />
+          }
+        >
+          <PlusIcon data-icon="inline-start" aria-hidden="true" />
+          Create a new bot
+        </DialogTrigger>
+      )}
       <DialogContent
         overlayClassName="bg-black/75"
         className="flex max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] flex-col gap-0 overflow-hidden rounded-2xl p-0 sm:max-w-[43rem]"
