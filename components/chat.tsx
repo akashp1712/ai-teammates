@@ -15,7 +15,7 @@ import {
 } from "ai"
 import { ChevronDownIcon, TerminalIcon } from "lucide-react"
 import Image from "next/image"
-import { useId } from "react"
+import { useId, useState } from "react"
 import { useForm } from "react-hook-form"
 import type { z } from "zod"
 
@@ -35,6 +35,14 @@ import {
   MessageContent,
   MessageResponse,
 } from "@/components/ai-elements/message"
+import {
+  PromptInputSelect,
+  PromptInputSelectContent,
+  PromptInputSelectItem,
+  PromptInputSelectTrigger,
+  PromptInputSelectValue,
+} from "@/components/ai-elements/prompt-input-select"
+import { ChatAvatar } from "@/components/chat-avatar"
 import { Button } from "@/components/ui/button"
 import { Badge } from "@/components/ui/badge"
 import {
@@ -49,12 +57,18 @@ import {
   FieldLabel,
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
-import { chatPromptSchema } from "@/lib/chat-validation"
+import { SelectGroup } from "@/components/ui/select"
+import {
+  chatPromptSchema,
+  chatTurnDataSchema,
+  type ChatBotOption,
+} from "@/lib/chat-validation"
 import type { chatAgent } from "@/trigger/chat"
 
 type ChatConversationProps = {
   chatId: string
   name: string
+  groupMembers?: ChatBotOption[]
 }
 
 const toolLabels: Record<string, string> = {
@@ -145,11 +159,20 @@ function ChatTool({ part }: { part: ToolUIPart | DynamicToolUIPart }) {
   )
 }
 
-export function ChatConversation({ chatId, name }: ChatConversationProps) {
+export function ChatConversation({
+  chatId,
+  name,
+  groupMembers,
+}: ChatConversationProps) {
+  const [selectedBotId, setSelectedBotId] = useState<string>()
+  const selectedBot =
+    groupMembers?.find((bot) => bot.id === selectedBotId) ?? groupMembers?.[0]
   const transport = useTriggerChatTransport<typeof chatAgent>({
     task: "chat",
     accessToken: ({ chatId }) => mintChatAccessToken(chatId),
-    startSession: ({ chatId }) => startChatSession(chatId),
+    startSession: ({ chatId, clientData }) =>
+      startChatSession(chatId, clientData),
+    clientData: { botId: selectedBot?.id },
   })
   const { messages, isLoading, error } = useLoadTranscript(
     chatId,
@@ -169,6 +192,9 @@ export function ChatConversation({ chatId, name }: ChatConversationProps) {
     <ChatView
       chatId={chatId}
       name={name}
+      groupMembers={groupMembers}
+      selectedBot={selectedBot}
+      onBotChange={setSelectedBotId}
       initialMessages={messages}
       transport={transport}
     />
@@ -178,11 +204,16 @@ export function ChatConversation({ chatId, name }: ChatConversationProps) {
 function ChatView({
   chatId,
   name,
+  groupMembers,
+  selectedBot,
+  onBotChange,
   initialMessages,
   transport,
 }: ChatConversationProps & {
   initialMessages: UIMessage[]
   transport: ReturnType<typeof useTriggerChatTransport>
+  selectedBot?: ChatBotOption
+  onBotChange: (botId: string) => void
 }) {
   const inputId = useId()
   const form = useForm<z.infer<typeof chatPromptSchema>>({
@@ -200,6 +231,7 @@ function ChatView({
   const { errors, isSubmitting } = form.formState
   const isPending = status === "submitted" || status === "streaming"
   const isBusy = isPending || isSubmitting
+  const canSend = !groupMembers || !!selectedBot
   const errorId = `${inputId}-error`
 
   return (
@@ -212,32 +244,48 @@ function ChatView({
               description=""
             />
           )}
-          {messages.map((message) => (
-            <Message key={message.id} from={message.role}>
-              <span className="sr-only">
-                {message.role === "user" ? "You" : name}
-              </span>
-              <MessageContent>
-                {message.parts.map((part, index) => {
-                  if (isToolUIPart(part)) {
-                    return <ChatTool key={part.toolCallId} part={part} />
-                  }
-                  if (part.type !== "text") return null
+          {messages.map((message) => {
+            const metadata = chatTurnDataSchema.safeParse(message.metadata)
+            const author =
+              message.role === "assistant" && metadata.success
+                ? groupMembers?.find((bot) => bot.id === metadata.data.botId)
+                : undefined
+            return (
+              <Message key={message.id} from={message.role}>
+                {author && (
+                  <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                    <ChatAvatar
+                      seed={author.avatar}
+                      className="size-4 shrink-0"
+                    />
+                    {author.name}
+                  </div>
+                )}
+                <span className="sr-only">
+                  {message.role === "user" ? "You" : author ? "" : name}
+                </span>
+                <MessageContent>
+                  {message.parts.map((part, index) => {
+                    if (isToolUIPart(part)) {
+                      return <ChatTool key={part.toolCallId} part={part} />
+                    }
+                    if (part.type !== "text") return null
 
-                  return message.role === "assistant" ? (
-                    <MessageResponse key={index}>{part.text}</MessageResponse>
-                  ) : (
-                    <p
-                      key={index}
-                      className="wrap-anywhere whitespace-pre-wrap"
-                    >
-                      {part.text}
-                    </p>
-                  )
-                })}
-              </MessageContent>
-            </Message>
-          ))}
+                    return message.role === "assistant" ? (
+                      <MessageResponse key={index}>{part.text}</MessageResponse>
+                    ) : (
+                      <p
+                        key={index}
+                        className="wrap-anywhere whitespace-pre-wrap"
+                      >
+                        {part.text}
+                      </p>
+                    )
+                  })}
+                </MessageContent>
+              </Message>
+            )
+          })}
           {status === "submitted" && (
             <p className="text-sm text-muted-foreground">
               Waiting for a reply…
@@ -251,24 +299,66 @@ function ChatView({
         className="shrink-0 p-4"
         noValidate
         onSubmit={form.handleSubmit(async ({ text }) => {
-          if (isPending) return
+          if (isPending || !canSend) return
 
           const failedMessage = error
             ? messages.findLast((message) => message.role === "user")
             : undefined
-          await sendMessage({ text, messageId: failedMessage?.id })
+          await sendMessage(
+            { text, messageId: failedMessage?.id },
+            selectedBot ? { metadata: { botId: selectedBot.id } } : undefined
+          )
         })}
       >
         <FieldGroup className="gap-2">
           <div className="flex items-start gap-2">
+            {groupMembers && selectedBot && (
+              <PromptInputSelect
+                value={selectedBot.id}
+                onValueChange={(value) => {
+                  if (value) onBotChange(value)
+                }}
+                disabled={isBusy}
+              >
+                <PromptInputSelectTrigger
+                  aria-label="Choose a bot"
+                  className="max-w-32 sm:max-w-44"
+                >
+                  <PromptInputSelectValue>
+                    <ChatAvatar
+                      seed={selectedBot.avatar}
+                      className="size-4 shrink-0"
+                    />
+                    <span className="truncate">{selectedBot.name}</span>
+                  </PromptInputSelectValue>
+                </PromptInputSelectTrigger>
+                <PromptInputSelectContent
+                  side="top"
+                  align="start"
+                  alignItemWithTrigger={false}
+                >
+                  <SelectGroup>
+                    {groupMembers.map((bot) => (
+                      <PromptInputSelectItem key={bot.id} value={bot.id}>
+                        <ChatAvatar
+                          seed={bot.avatar}
+                          className="size-4 shrink-0"
+                        />
+                        {bot.name}
+                      </PromptInputSelectItem>
+                    ))}
+                  </SelectGroup>
+                </PromptInputSelectContent>
+              </PromptInputSelect>
+            )}
             <Field data-invalid={!!errors.text} data-disabled={isBusy}>
               <FieldLabel htmlFor={inputId} className="sr-only">
                 Message
               </FieldLabel>
               <Input
                 id={inputId}
-                placeholder={`Message ${name}`}
-                disabled={isBusy}
+                placeholder={`Message ${selectedBot?.name ?? name}`}
+                disabled={isBusy || !canSend}
                 aria-invalid={!!errors.text}
                 aria-describedby={errors.text ? errorId : undefined}
                 {...form.register("text")}
@@ -284,11 +374,12 @@ function ChatView({
                 Stop
               </Button>
             ) : (
-              <Button type="submit" disabled={isBusy}>
+              <Button type="submit" disabled={isBusy || !canSend}>
                 Send
               </Button>
             )}
           </div>
+          {!canSend && <FieldError>This group has no bots.</FieldError>}
           {error && <FieldError>Could not get a reply. Try again.</FieldError>}
         </FieldGroup>
       </form>

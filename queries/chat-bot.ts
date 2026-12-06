@@ -1,9 +1,22 @@
-import { and, asc, eq, sql } from "drizzle-orm"
+import { and, asc, eq, or, sql } from "drizzle-orm"
 
+import type { ChatBotOption } from "@/lib/chat-validation"
 import { db } from "@/lib/db/client"
 import { bots, chatMembers, chats } from "@/lib/db/schema"
 
-export function firstChatBot() {
+export function chatBotOptions() {
+  return sql<ChatBotOption[]>`(
+    select coalesce(jsonb_agg(
+      jsonb_build_object('id', ${bots.id}, 'name', ${bots.name}, 'avatar', ${bots.avatar})
+      order by ${chatMembers.joinedAt}, ${bots.id}
+    ), '[]'::jsonb)
+    from ${chatMembers}
+    join ${bots} on ${bots.id} = ${chatMembers.botId}
+    where ${chatMembers.chatId} = ${chats.id} and ${bots.userId} = ${chats.userId}
+  )`
+}
+
+export function firstChatBot(botId?: string) {
   return db
     .select({
       botId: bots.id,
@@ -18,18 +31,28 @@ export function firstChatBot() {
       bots,
       and(eq(bots.id, chatMembers.botId), eq(bots.userId, chats.userId))
     )
-    .where(eq(chatMembers.chatId, chats.id))
+    .where(
+      and(
+        eq(chatMembers.chatId, chats.id),
+        or(
+          and(eq(chats.kind, "direct"), eq(bots.id, chats.directBotId)),
+          botId ? and(eq(chats.kind, "group"), eq(bots.id, botId)) : undefined
+        )
+      )
+    )
     .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.botId))
     .limit(1)
     .as("first_bot")
 }
 
 // The worker calls this with the chat ID from the server-created session.
-export async function getChatBot(chatId: string) {
-  const firstBot = firstChatBot()
+export async function getChatBot(chatId: string, botId?: string) {
+  const firstBot = firstChatBot(botId)
   const [chat] = await db
     .select({
+      kind: chats.kind,
       bot: {
+        id: firstBot.botId,
         name: firstBot.name,
         job: firstBot.job,
         instructions: firstBot.instructions,

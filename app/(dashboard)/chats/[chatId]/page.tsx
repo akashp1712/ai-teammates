@@ -20,20 +20,34 @@ export default async function ChatPage({
   if (!chat) notFound()
 
   const name = chat.bot?.name ?? chat.name ?? "Chat"
+  const groupMembers = chat.kind === "group" ? chat.members : undefined
+  const conversation = (
+    <div className="flex h-full min-h-0 min-w-0 flex-col">
+      <ChatHeader
+        name={name}
+        avatarSeed={chat.bot?.avatar ?? chat.id}
+        bot={chat.bot}
+        groupMembers={groupMembers}
+      />
+      <ChatConversation
+        key={chat.id}
+        chatId={chat.id}
+        name={name}
+        groupMembers={groupMembers}
+      />
+    </div>
+  )
+
+  if (chat.kind === "group") {
+    return <div className="h-dvh min-w-0 overflow-hidden">{conversation}</div>
+  }
 
   return (
     <ChatDesktopPanelProvider>
       <div className="h-dvh min-w-0 overflow-hidden">
         <ResizablePanelGroup orientation="horizontal">
           <ResizablePanel id="chat-content" style={{ overflow: "hidden" }}>
-            <div className="flex h-full min-h-0 min-w-0 flex-col">
-              <ChatHeader
-                name={name}
-                avatarSeed={chat.bot?.avatar ?? chat.id}
-                bot={chat.bot}
-              />
-              <ChatConversation key={chat.id} chatId={chat.id} name={name} />
-            </div>
+            {conversation}
           </ResizablePanel>
           <ChatDesktopPanel chatId={chat.id} />
         </ResizablePanelGroup>

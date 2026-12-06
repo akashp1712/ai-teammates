@@ -1,20 +1,12 @@
 import { UserButton } from "@clerk/nextjs"
 import { formatDistanceStrict } from "date-fns"
-import { PlusIcon, UsersIcon } from "lucide-react"
 import { nanoid } from "nanoid"
 
-import { BotDialog } from "@/components/bot-dialog"
 import { ChatAvatar } from "@/components/chat-avatar"
+import { GroupChatAvatar } from "@/components/group-chat-avatar"
 import { SidebarChatLink } from "@/components/sidebar-chat-link"
 import { SidebarChatSearch } from "@/components/sidebar-chat-search"
-import { Button } from "@/components/ui/button"
-import { DialogTrigger } from "@/components/ui/dialog"
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from "@/components/ui/dropdown-menu"
+import { SidebarCreateMenu } from "@/components/sidebar-create-menu"
 import {
   SidebarContent,
   SidebarFooter,
@@ -24,13 +16,14 @@ import {
   SidebarMenuButton,
   SidebarMenuItem,
 } from "@/components/ui/sidebar"
-import { getUserChats } from "@/queries/bots"
+import { getUserChatBots, getUserChats } from "@/queries/bots"
 
 export async function AppSidebar() {
-  const chats = await getUserChats()
+  const [chats, bots] = await Promise.all([getUserChats(), getUserChatBots()])
   const now = new Date()
   const chatRows = chats.map((chat) => {
-    const name = chat.name ?? chat.bot?.name ?? "Chat"
+    const directBot = chat.kind === "direct" ? chat.members[0] : undefined
+    const name = chat.name ?? directBot?.name ?? "Chat"
 
     return {
       id: chat.id,
@@ -39,10 +32,14 @@ export async function AppSidebar() {
       keywords: [name, chat.lastMessagePreview ?? ""],
       content: (
         <>
-          <ChatAvatar
-            seed={chat.bot?.avatar ?? chat.id}
-            className="size-8 shrink-0"
-          />
+          {chat.kind === "group" ? (
+            <GroupChatAvatar members={chat.members} fallbackSeed={chat.id} />
+          ) : (
+            <ChatAvatar
+              seed={directBot?.avatar ?? chat.id}
+              className="size-8 shrink-0"
+            />
+          )}
           <div className="min-w-0 flex-1">
             <div className="flex items-baseline justify-between gap-2">
               <span className="truncate font-medium">{name}</span>
@@ -66,37 +63,7 @@ export async function AppSidebar() {
 
   return (
     <SidebarChatSearch
-      createMenu={
-        <BotDialog
-          initialAvatar={nanoid()}
-          trigger={
-            <DropdownMenu modal={false}>
-              <DropdownMenuTrigger
-                aria-label="Create"
-                render={
-                  <Button
-                    variant="secondary"
-                    size="icon"
-                    className="group-data-[collapsible=icon]:bg-transparent group-data-[collapsible=icon]:text-sidebar-foreground group-data-[collapsible=icon]:hover:bg-sidebar-accent"
-                  />
-                }
-              >
-                <PlusIcon aria-hidden="true" />
-              </DropdownMenuTrigger>
-              <DropdownMenuContent align="end" className="w-max">
-                <DropdownMenuItem nativeButton render={<DialogTrigger />}>
-                  <PlusIcon data-icon="inline-start" aria-hidden="true" />
-                  Create new bot
-                </DropdownMenuItem>
-                <DropdownMenuItem>
-                  <UsersIcon data-icon="inline-start" aria-hidden="true" />
-                  Create group chat
-                </DropdownMenuItem>
-              </DropdownMenuContent>
-            </DropdownMenu>
-          }
-        />
-      }
+      createMenu={<SidebarCreateMenu initialAvatar={nanoid()} bots={bots} />}
       results={chatRows}
     >
       <SidebarContent className="group-data-[collapsible=icon]:overflow-y-auto!">

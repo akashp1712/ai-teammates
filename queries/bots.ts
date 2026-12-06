@@ -1,11 +1,11 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { and, desc, eq, sql } from "drizzle-orm"
+import { and, desc, eq } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import { bots, chats } from "@/lib/db/schema"
-import { firstChatBot } from "@/queries/chat-bot"
+import { chatBotOptions } from "@/queries/chat-bot"
 
 export async function getBotSandbox(botId: string, userId: string) {
   const [bot] = await db
@@ -17,21 +17,29 @@ export async function getBotSandbox(botId: string, userId: string) {
   return bot
 }
 
-export async function getUserChats() {
+export async function getUserChatBots() {
   const { userId } = await auth.protect()
 
-  const firstBot = firstChatBot()
+  return db
+    .select({ id: bots.id, name: bots.name, avatar: bots.avatar })
+    .from(bots)
+    .where(eq(bots.userId, userId))
+    .orderBy(desc(bots.createdAt), desc(bots.id))
+}
+
+export async function getUserChats() {
+  const { userId } = await auth.protect()
 
   return db
     .select({
       id: chats.id,
       name: chats.name,
-      bot: { name: firstBot.name, avatar: firstBot.avatar },
+      kind: chats.kind,
+      members: chatBotOptions(),
       lastMessagePreview: chats.lastMessagePreview,
       lastMessageAt: chats.lastMessageAt,
     })
     .from(chats)
-    .leftJoinLateral(firstBot, sql`true`)
     .where(eq(chats.userId, userId))
     .orderBy(desc(chats.lastMessageAt), desc(chats.id))
 }

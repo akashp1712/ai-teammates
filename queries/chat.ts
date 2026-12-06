@@ -5,7 +5,7 @@ import { and, eq, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import { chats } from "@/lib/db/schema"
-import { firstChatBot } from "@/queries/chat-bot"
+import { chatBotOptions, firstChatBot } from "@/queries/chat-bot"
 
 export async function getChat(chatId: string) {
   const { userId } = await auth.protect()
@@ -15,6 +15,8 @@ export async function getChat(chatId: string) {
     .select({
       id: chats.id,
       name: chats.name,
+      kind: chats.kind,
+      members: chatBotOptions(),
       sandboxId: firstBot.sandboxId,
       bot: {
         id: firstBot.botId,
