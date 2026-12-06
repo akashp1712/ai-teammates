@@ -2,11 +2,20 @@
 
 import { useChat } from "@ai-sdk/react"
 import { zodResolver } from "@hookform/resolvers/zod"
-import { DefaultChatTransport } from "ai"
+import {
+  useLoadTranscript,
+  useTriggerChatTransport,
+} from "@trigger.dev/sdk/chat/react"
+import type { UIMessage } from "ai"
 import { useId } from "react"
 import { useForm } from "react-hook-form"
 import type { z } from "zod"
 
+import {
+  loadChatTranscript,
+  mintChatAccessToken,
+  startChatSession,
+} from "@/actions/chat"
 import {
   Conversation,
   ConversationContent,
@@ -27,13 +36,51 @@ import {
 } from "@/components/ui/field"
 import { Input } from "@/components/ui/input"
 import { chatPromptSchema } from "@/lib/chat-validation"
+import type { chatAgent } from "@/trigger/chat"
 
-export function ChatConversation({
-  chatId,
-  name,
-}: {
+type ChatConversationProps = {
   chatId: string
   name: string
+}
+
+export function ChatConversation({ chatId, name }: ChatConversationProps) {
+  const transport = useTriggerChatTransport<typeof chatAgent>({
+    task: "chat",
+    accessToken: ({ chatId }) => mintChatAccessToken(chatId),
+    startSession: ({ chatId }) => startChatSession(chatId),
+  })
+  const { messages, isLoading, error } = useLoadTranscript(
+    chatId,
+    loadChatTranscript,
+    { transport }
+  )
+
+  if (isLoading) {
+    return <p className="p-4 text-sm text-muted-foreground">Loading chat…</p>
+  }
+
+  if (error) {
+    return <FieldError className="p-4">Could not load this chat.</FieldError>
+  }
+
+  return (
+    <ChatView
+      chatId={chatId}
+      name={name}
+      initialMessages={messages}
+      transport={transport}
+    />
+  )
+}
+
+function ChatView({
+  chatId,
+  name,
+  initialMessages,
+  transport,
+}: ChatConversationProps & {
+  initialMessages: UIMessage[]
+  transport: ReturnType<typeof useTriggerChatTransport>
 }) {
   const inputId = useId()
   const form = useForm<z.infer<typeof chatPromptSchema>>({
@@ -41,9 +88,9 @@ export function ChatConversation({
     defaultValues: { text: "" },
   })
   const { messages, sendMessage, status, error, stop } = useChat({
-    transport: new DefaultChatTransport({
-      api: `/api/chats/${encodeURIComponent(chatId)}`,
-    }),
+    id: chatId,
+    messages: initialMessages,
+    transport,
     onFinish: ({ isError, isDisconnect }) => {
       if (!isError && !isDisconnect) form.reset()
     },

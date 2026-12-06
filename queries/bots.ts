@@ -5,12 +5,12 @@ import { desc, eq, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
 import { chats } from "@/lib/db/schema"
-import { firstChatBotForUser } from "@/queries/chat"
+import { firstChatBot } from "@/queries/chat-bot"
 
 export async function getUserChats() {
   const { userId } = await auth.protect()
 
-  const firstBot = firstChatBotForUser(userId)
+  const firstBot = firstChatBot()
 
   return db
     .select({

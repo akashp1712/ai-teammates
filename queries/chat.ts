@@ -1,34 +1,15 @@
 import "server-only"
 
 import { auth } from "@clerk/nextjs/server"
-import { and, asc, eq, sql } from "drizzle-orm"
+import { and, eq, sql } from "drizzle-orm"
 
 import { db } from "@/lib/db"
-import { bots, chatMembers, chats } from "@/lib/db/schema"
-
-export function firstChatBotForUser(userId: string) {
-  return db
-    .select({
-      botId: bots.id,
-      name: bots.name,
-      avatar: bots.avatar,
-      job: bots.job,
-      instructions: bots.instructions,
-    })
-    .from(chatMembers)
-    .innerJoin(
-      bots,
-      and(eq(bots.id, chatMembers.botId), eq(bots.userId, userId))
-    )
-    .where(eq(chatMembers.chatId, chats.id))
-    .orderBy(asc(chatMembers.joinedAt), asc(chatMembers.botId))
-    .limit(1)
-    .as("first_bot")
-}
+import { chats } from "@/lib/db/schema"
+import { firstChatBot } from "@/queries/chat-bot"
 
 export async function getChat(chatId: string) {
   const { userId } = await auth.protect()
-  const firstBot = firstChatBotForUser(userId)
+  const firstBot = firstChatBot()
 
   const [chat] = await db
     .select({
